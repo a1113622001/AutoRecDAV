@@ -23,10 +23,14 @@ class SecurePrefs(context: Context) {
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    @Volatile
+    private var cachedConfig: AppConfig? = null
+
     fun loadConfig(): AppConfig {
+        cachedConfig?.let { return it }
         val rawPwd = prefs.getString(KEY_PASSWORD_ENC, "") ?: ""
         val decodedPwd = if (rawPwd.isNotEmpty()) decrypt(rawPwd) else ""
-        return AppConfig(
+        val cfg = AppConfig(
             webDavUrl = prefs.getString(KEY_URL, "") ?: "",
             username = prefs.getString(KEY_USERNAME, "") ?: "",
             password = decodedPwd,
@@ -43,27 +47,48 @@ class SecurePrefs(context: Context) {
             callRecTreeUri = prefs.getString(KEY_CALL_REC_TREE_URI, "") ?: "",
             deleteOriginalCallRec = prefs.getBoolean(KEY_DELETE_ORIG_CALL, false)
         )
+        cachedConfig = cfg
+        return cfg
+    }
+
+    /** 轻量读取切片时长（不触发 Android Keystore 解密） */
+    fun loadChunkMinutesFast(): Int {
+        return prefs.getInt(KEY_CHUNK_MINUTES, 30).coerceIn(1, 120)
+    }
+
+    /** 轻量读取空间告警阈值（不触发 Android Keystore 解密） */
+    fun loadMinFreeMbAlertFast(): Int {
+        return prefs.getInt(KEY_MIN_FREE_MB, 512).coerceAtLeast(100)
     }
 
     fun saveConfig(config: AppConfig) {
-        val encryptedPwd = if (config.password.isNotEmpty()) encrypt(config.password) else ""
+        val sanitized = config.copy(
+            webDavUrl = config.webDavUrl.trim(),
+            username = config.username.trim(),
+            remoteBaseDir = config.remoteBaseDir.trim().ifEmpty { "/phone-rec" },
+            chunkMinutes = config.chunkMinutes.coerceIn(1, 120),
+            minFreeMbAlert = config.minFreeMbAlert.coerceAtLeast(100),
+            callRecTreeUri = config.callRecTreeUri.trim()
+        )
+        val encryptedPwd = if (sanitized.password.isNotEmpty()) encrypt(sanitized.password) else ""
         prefs.edit()
-            .putString(KEY_URL, config.webDavUrl.trim())
-            .putString(KEY_USERNAME, config.username.trim())
+            .putString(KEY_URL, sanitized.webDavUrl)
+            .putString(KEY_USERNAME, sanitized.username)
             .putString(KEY_PASSWORD_ENC, encryptedPwd)
-            .putString(KEY_REMOTE_DIR, config.remoteBaseDir.trim().ifEmpty { "/phone-rec" })
-            .putString(KEY_PROFILE, config.profile.id)
-            .putInt(KEY_CHUNK_MINUTES, config.chunkMinutes.coerceIn(1, 120))
-            .putBoolean(KEY_AUTO_DELETE, config.autoDeleteAfterUpload)
-            .putBoolean(KEY_STRICT_VERIFY, config.strictVerifySize)
-            .putBoolean(KEY_WIFI_ONLY, config.wifiOnly)
-            .putBoolean(KEY_AUTO_RESUME, config.autoResumeAfterInterrupt)
-            .putBoolean(KEY_AUTO_START_BOOT, config.autoStartOnBoot)
-            .putInt(KEY_MIN_FREE_MB, config.minFreeMbAlert.coerceAtLeast(100))
-            .putBoolean(KEY_CAPTURE_INTERNAL, config.captureInternalAudio)
-            .putString(KEY_CALL_REC_TREE_URI, config.callRecTreeUri.trim())
-            .putBoolean(KEY_DELETE_ORIG_CALL, config.deleteOriginalCallRec)
+            .putString(KEY_REMOTE_DIR, sanitized.remoteBaseDir)
+            .putString(KEY_PROFILE, sanitized.profile.id)
+            .putInt(KEY_CHUNK_MINUTES, sanitized.chunkMinutes)
+            .putBoolean(KEY_AUTO_DELETE, sanitized.autoDeleteAfterUpload)
+            .putBoolean(KEY_STRICT_VERIFY, sanitized.strictVerifySize)
+            .putBoolean(KEY_WIFI_ONLY, sanitized.wifiOnly)
+            .putBoolean(KEY_AUTO_RESUME, sanitized.autoResumeAfterInterrupt)
+            .putBoolean(KEY_AUTO_START_BOOT, sanitized.autoStartOnBoot)
+            .putInt(KEY_MIN_FREE_MB, sanitized.minFreeMbAlert)
+            .putBoolean(KEY_CAPTURE_INTERNAL, sanitized.captureInternalAudio)
+            .putString(KEY_CALL_REC_TREE_URI, sanitized.callRecTreeUri)
+            .putBoolean(KEY_DELETE_ORIG_CALL, sanitized.deleteOriginalCallRec)
             .apply()
+        cachedConfig = sanitized
     }
 
     fun loadImportedCallFingerprints(): Set<String> {

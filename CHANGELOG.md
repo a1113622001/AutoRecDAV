@@ -2,6 +2,12 @@
 
 All notable changes to **AutoRecDAV** are documented in this file.
 
+## [1.2.1] - 2026-12-25
+### Changed / Optimized
+- Added in-memory caching in `SecurePrefs` plus lightweight `loadChunkMinutesFast()` / `loadMinFreeMbAlertFast()` accessors to eliminate repeated per-second / per-10s Android Keystore `AES-GCM` decryption IPC calls.
+- Added automatic `Partial WakeLock` renewal in `RecordingService.onWatchdogTick()` so continuous recordings safely run past 24 hours without timeout.
+- Adaptive watchdog & notification pacing: relaxes watchdog from `10s` to `20s` and notification refresh from `15s` to `60s` when chunk length ≥ 10 minutes, skipping duplicate notification posts when text is unchanged.
+
 ## [1.2.0] - 2026-12-25
 ### Added
 - **Internal Audio + Microphone Dual-Track Mixer** (`InternalAudioMixerRecorder`): Captures device playback audio (`AudioPlaybackCapture` + `MediaProjection`) mixed with microphone PCM16 using soft clipping and hardware AAC-LC (`MediaCodec` + `MediaMuxer`) on Android 10+. Single authorization per foreground service session, with graceful fallback to microphone-only mode.

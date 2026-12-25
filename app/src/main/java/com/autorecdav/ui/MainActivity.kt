@@ -425,7 +425,7 @@ class MainActivity : Activity() {
     }
 
     private fun renderSnapshot(snap: ServiceSnapshot) {
-        val cfg = prefs.loadConfig()
+        val chunkMinutes = prefs.loadChunkMinutesFast()
         val stats = prefs.loadStats()
 
         val qDir = File(filesDir, "queue")
@@ -444,7 +444,7 @@ class MainActivity : Activity() {
             }
         )
 
-        val targetSec = if (snap.isRunning) snap.currentChunkTargetSec else cfg.chunkMinutes.toLong() * 60L
+        val targetSec = if (snap.isRunning) snap.currentChunkTargetSec else chunkMinutes.toLong() * 60L
         tvTimer.text = "${FormatUtils.formatDuration(snap.currentChunkElapsedSec)} / ${FormatUtils.formatDuration(targetSec)}"
         tvQueue.text = "$qCount 片 · ${FormatUtils.formatBytes(qBytes)}"
 

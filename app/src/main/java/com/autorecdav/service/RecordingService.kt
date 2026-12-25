@@ -63,6 +63,7 @@ class RecordingService : Service() {
     private var lastCallScanMs = 0L
     private var silencedDetected = false
     private var lastNotifUpdateMs = 0L
+    private var lastNotifText = ""
     private var resumeAttemptCount = 0
 
     private lateinit var recordingDir: File
@@ -72,7 +73,10 @@ class RecordingService : Service() {
         override fun run() {
             if (!isServiceRunning) return
             onWatchdogTick()
-            workerHandler?.postDelayed(this, WATCHDOG_INTERVAL_MS)
+            // 长切片模式适当放宽看门狗周期，减少息屏唤醒次数
+            val chunkMin = prefs.loadChunkMinutesFast()
+            val delayMs = if (chunkMin >= 10) WATCHDOG_LONG_INTERVAL_MS else WATCHDOG_INTERVAL_MS
+            workerHandler?.postDelayed(this, delayMs)
         }
     }
 
@@ -204,6 +208,12 @@ class RecordingService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun onWatchdogTick() {
+        // 超过 24 小时后自动续期 Partial WakeLock，确保 7x24 小时持续不断流
+        if (wakeLock?.isHeld == false) {
+            acquireWakeLock()
+            AppLogger.log("SYS", "已自动续期 MicWakeLock")
+        }
+
         val config = prefs.loadConfig()
         val now = System.currentTimeMillis()
         val targetMs = config.chunkMinutes.toLong().coerceAtLeast(1L) * 60_000L
@@ -255,7 +265,8 @@ class RecordingService : Service() {
 
         val status = if (silencedDetected) "通话/抢麦静音中" else "录音中"
         publishSnapshot(status)
-        if (now - lastNotifUpdateMs >= 15_000L) {
+        val notifIntervalMs = if (config.chunkMinutes >= 10) NOTIF_LONG_INTERVAL_MS else NOTIF_SHORT_INTERVAL_MS
+        if (now - lastNotifUpdateMs >= notifIntervalMs) {
             val elapsedStr = FormatUtils.formatDuration(elapsedMs / 1000L)
             val qCount = listQueueFiles().size
             val suffix = if (qCount > 0) " · 待传 $qCount 片" else ""
@@ -687,11 +698,14 @@ class RecordingService : Service() {
     }
 
     private fun updateNotification(text: String) {
+        if (text == lastNotifText) return
+        lastNotifText = text
         runCatching { notifManager.notify(NOTIF_ID, buildNotification(text)) }
     }
 
     private fun publishSnapshot(statusText: String) {
-        val config = prefs.loadConfig()
+        val chunkMinutes = prefs.loadChunkMinutesFast()
+        val minFreeMb = prefs.loadMinFreeMbAlertFast()
         val qFiles = listQueueFiles()
         val qBytes = qFiles.sumOf { it.length() }
         val freeBytes = getFreeSpaceBytes()
@@ -706,12 +720,12 @@ class RecordingService : Service() {
             activeProfileLabel = activeProfile.label,
             currentChunkName = currentFile?.name ?: "",
             currentChunkElapsedSec = elapsedSec,
-            currentChunkTargetSec = config.chunkMinutes.toLong() * 60L,
+            currentChunkTargetSec = chunkMinutes.toLong() * 60L,
             isUploading = isUploading.get(),
             queueCount = qFiles.size,
             queueBytes = qBytes,
             freeSpaceBytes = freeBytes,
-            diskAlert = (freeBytes / (1024L * 1024L)) < config.minFreeMbAlert,
+            diskAlert = (freeBytes / (1024L * 1024L)) < minFreeMb,
             statusText = statusText
         )
         latestSnapshot = snap
@@ -729,6 +743,9 @@ class RecordingService : Service() {
         const val NOTIF_ALERT_ID = 1002
 
         private const val WATCHDOG_INTERVAL_MS = 10_000L
+        private const val WATCHDOG_LONG_INTERVAL_MS = 20_000L
+        private const val NOTIF_SHORT_INTERVAL_MS = 15_000L
+        private const val NOTIF_LONG_INTERVAL_MS = 60_000L
         private const val UPLOAD_RETRY_INTERVAL_MS = 15 * 60_000L
         private const val CALL_SCAN_INTERVAL_MS = 30_000L
         private const val MIN_VALID_BYTES = 1024L
