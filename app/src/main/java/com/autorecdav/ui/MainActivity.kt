@@ -1,0 +1,533 @@
+package com.autorecdav.ui
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.os.StatFs
+import android.provider.Settings
+import android.text.method.ScrollingMovementMethod
+import android.widget.ArrayAdapter
+import android.widget.Button
+import android.widget.EditText
+import android.widget.ScrollView
+import android.widget.Spinner
+import android.widget.Switch
+import android.widget.TextView
+import android.widget.Toast
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import com.autorecdav.R
+import com.autorecdav.model.AppConfig
+import com.autorecdav.model.AudioProfile
+import com.autorecdav.model.ServiceSnapshot
+import com.autorecdav.service.RecordingService
+import com.autorecdav.util.AppLogger
+import com.autorecdav.util.FormatUtils
+import com.autorecdav.util.SecurePrefs
+import com.autorecdav.webdav.WebDavClient
+import java.io.File
+import java.util.concurrent.Executors
+
+class MainActivity : Activity() {
+
+    private lateinit var prefs: SecurePrefs
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val ioExecutor = Executors.newSingleThreadExecutor()
+
+    private lateinit var tvBadge: TextView
+    private lateinit var tvTimer: TextView
+    private lateinit var tvQueue: TextView
+    private lateinit var tvStats: TextView
+    private lateinit var tvCurrentFile: TextView
+    private lateinit var tvKeepAliveStatus: TextView
+    private lateinit var tvCallRecStatus: TextView
+    private lateinit var tvLog: TextView
+
+    private lateinit var btnToggleRecord: Button
+    private lateinit var btnSyncNow: Button
+    private lateinit var btnOpenPlayback: Button
+    private lateinit var btnSaveConfig: Button
+    private lateinit var btnTestConnection: Button
+    private lateinit var btnPickCallRecDir: Button
+    private lateinit var btnBattery: Button
+    private lateinit var btnAppSettings: Button
+    private lateinit var btnClearLog: Button
+
+    private lateinit var etUrl: EditText
+    private lateinit var etUser: EditText
+    private lateinit var etPassword: EditText
+    private lateinit var etRemoteDir: EditText
+
+    private lateinit var spProfile: Spinner
+    private lateinit var spChunk: Spinner
+
+    private lateinit var swAutoDelete: Switch
+    private lateinit var swStrictVerify: Switch
+    private lateinit var swWifiOnly: Switch
+    private lateinit var swAutoResume: Switch
+    private lateinit var swAutoBoot: Switch
+    private lateinit var swCaptureInternal: Switch
+    private lateinit var swDeleteOrigCall: Switch
+
+    private val chunkOptions = listOf(1, 5, 15, 30, 60)
+    private val profileOptions = AudioProfile.entries
+
+    private val snapshotListener: (ServiceSnapshot) -> Unit = { snap ->
+        mainHandler.post { renderSnapshot(snap) }
+    }
+
+    private val logListener: () -> Unit = {
+        mainHandler.post { renderLogs() }
+    }
+
+    private val uiTicker = object : Runnable {
+        override fun run() {
+            renderSnapshot(RecordingService.latestSnapshot)
+            renderKeepAliveStatus()
+            mainHandler.postDelayed(this, 1000L)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        AppLogger.init(this)
+        prefs = SecurePrefs(this)
+        setContentView(R.layout.activity_main)
+
+        applySystemBarInsets()
+        bindViews()
+        setupSpinners()
+        loadConfigIntoUi()
+        bindActions()
+
+        renderLogs()
+        renderSnapshot(RecordingService.latestSnapshot)
+        renderKeepAliveStatus()
+
+        if (intent?.getBooleanExtra(EXTRA_AUTO_START, false) == true) {
+            requestPermissionsAndStart()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        RecordingService.addSnapshotListener(snapshotListener)
+        AppLogger.addListener(logListener)
+        mainHandler.post(uiTicker)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        RecordingService.removeSnapshotListener(snapshotListener)
+        AppLogger.removeListener(logListener)
+        mainHandler.removeCallbacks(uiTicker)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        ioExecutor.shutdownNow()
+    }
+
+    private fun bindViews() {
+        tvBadge = findViewById(R.id.tvBadge)
+        tvTimer = findViewById(R.id.tvTimer)
+        tvQueue = findViewById(R.id.tvQueue)
+        tvStats = findViewById(R.id.tvStats)
+        tvCurrentFile = findViewById(R.id.tvCurrentFile)
+        tvKeepAliveStatus = findViewById(R.id.tvKeepAliveStatus)
+        tvCallRecStatus = findViewById(R.id.tvCallRecStatus)
+        tvLog = findViewById(R.id.tvLog)
+        tvLog.movementMethod = ScrollingMovementMethod()
+
+        btnToggleRecord = findViewById(R.id.btnToggleRecord)
+        btnSyncNow = findViewById(R.id.btnSyncNow)
+        btnOpenPlayback = findViewById(R.id.btnOpenPlayback)
+        btnSaveConfig = findViewById(R.id.btnSaveConfig)
+        btnTestConnection = findViewById(R.id.btnTestConnection)
+        btnPickCallRecDir = findViewById(R.id.btnPickCallRecDir)
+        btnBattery = findViewById(R.id.btnBattery)
+        btnAppSettings = findViewById(R.id.btnAppSettings)
+        btnClearLog = findViewById(R.id.btnClearLog)
+
+        etUrl = findViewById(R.id.etUrl)
+        etUser = findViewById(R.id.etUser)
+        etPassword = findViewById(R.id.etPassword)
+        etRemoteDir = findViewById(R.id.etRemoteDir)
+
+        spProfile = findViewById(R.id.spProfile)
+        spChunk = findViewById(R.id.spChunk)
+
+        swAutoDelete = findViewById(R.id.swAutoDelete)
+        swStrictVerify = findViewById(R.id.swStrictVerify)
+        swWifiOnly = findViewById(R.id.swWifiOnly)
+        swAutoResume = findViewById(R.id.swAutoResume)
+        swAutoBoot = findViewById(R.id.swAutoBoot)
+        swCaptureInternal = findViewById(R.id.swCaptureInternal)
+        swDeleteOrigCall = findViewById(R.id.swDeleteOrigCall)
+    }
+
+    private fun setupSpinners() {
+        val profileLabels = profileOptions.map { it.label }
+        spProfile.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, profileLabels)
+
+        val chunkLabels = chunkOptions.map { "$it 分钟 / 片" + if (it == 1) " (测试推荐)" else if (it == 30) " (默认)" else "" }
+        spChunk.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, chunkLabels)
+    }
+
+    private fun loadConfigIntoUi() {
+        val cfg = prefs.loadConfig()
+        etUrl.setText(cfg.webDavUrl)
+        etUser.setText(cfg.username)
+        etPassword.setText(cfg.password)
+        etRemoteDir.setText(cfg.remoteBaseDir)
+
+        val pIdx = profileOptions.indexOf(cfg.profile).coerceAtLeast(0)
+        spProfile.setSelection(pIdx)
+
+        val cIdx = chunkOptions.indexOf(cfg.chunkMinutes).takeIf { it >= 0 } ?: 3
+        spChunk.setSelection(cIdx)
+
+        swAutoDelete.isChecked = cfg.autoDeleteAfterUpload
+        swStrictVerify.isChecked = cfg.strictVerifySize
+        swWifiOnly.isChecked = cfg.wifiOnly
+        swAutoResume.isChecked = cfg.autoResumeAfterInterrupt
+        swAutoBoot.isChecked = cfg.autoStartOnBoot
+        swCaptureInternal.isChecked = cfg.captureInternalAudio
+        swDeleteOrigCall.isChecked = cfg.deleteOriginalCallRec
+        renderCallRecStatus(cfg.callRecTreeUri)
+    }
+
+    private fun readConfigFromUi(): AppConfig {
+        val old = prefs.loadConfig()
+        val profile = profileOptions.getOrElse(spProfile.selectedItemPosition) { AudioProfile.AAC_64_MONO }
+        val chunkMin = chunkOptions.getOrElse(spChunk.selectedItemPosition) { 30 }
+        return AppConfig(
+            webDavUrl = etUrl.text.toString().trim(),
+            username = etUser.text.toString().trim(),
+            password = etPassword.text.toString(),
+            remoteBaseDir = etRemoteDir.text.toString().trim().ifEmpty { "/phone-rec" },
+            profile = profile,
+            chunkMinutes = chunkMin,
+            autoDeleteAfterUpload = swAutoDelete.isChecked,
+            strictVerifySize = swStrictVerify.isChecked,
+            wifiOnly = swWifiOnly.isChecked,
+            autoResumeAfterInterrupt = swAutoResume.isChecked,
+            autoStartOnBoot = swAutoBoot.isChecked,
+            captureInternalAudio = swCaptureInternal.isChecked,
+            callRecTreeUri = old.callRecTreeUri,
+            deleteOriginalCallRec = swDeleteOrigCall.isChecked
+        )
+    }
+
+    private fun bindActions() {
+        btnToggleRecord.setOnClickListener {
+            saveConfigQuietly()
+            if (RecordingService.latestSnapshot.isRunning) {
+                RecordingService.stop(this)
+                toast("正在停止并封口最后一段录音...")
+            } else {
+                requestPermissionsAndStart()
+            }
+        }
+
+        btnSyncNow.setOnClickListener {
+            saveConfigQuietly()
+            val cfg = prefs.loadConfig()
+            if (!cfg.isWebDavConfigured) {
+                toast("请先填写并保存 WebDAV 服务器地址")
+                return@setOnClickListener
+            }
+            RecordingService.syncNow(this)
+            toast("已触发同步队列")
+        }
+
+        btnOpenPlayback.setOnClickListener {
+            saveConfigQuietly()
+            startActivity(Intent(this, PlaybackActivity::class.java))
+        }
+
+        btnSaveConfig.setOnClickListener {
+            val cfg = readConfigFromUi()
+            if (cfg.webDavUrl.isNotEmpty() &&
+                !cfg.webDavUrl.startsWith("http://", true) &&
+                !cfg.webDavUrl.startsWith("https://", true)
+            ) {
+                toast("WebDAV 地址必须以 http:// 或 https:// 开头")
+                return@setOnClickListener
+            }
+            prefs.saveConfig(cfg)
+            AppLogger.log("CFG", "配置已保存 (加密凭证已更新)")
+            toast("配置已保存")
+        }
+
+        btnTestConnection.setOnClickListener {
+            val cfg = readConfigFromUi()
+            if (!cfg.isWebDavConfigured) {
+                toast("请先填写 WebDAV 地址")
+                return@setOnClickListener
+            }
+            prefs.saveConfig(cfg)
+            btnTestConnection.isEnabled = false
+            btnTestConnection.text = "测试中..."
+            ioExecutor.execute {
+                val resultMsg = try {
+                    val client = WebDavClient(cfg.webDavUrl, cfg.username, cfg.password, 15_000, 30_000)
+                    client.runSelfTest(cfg.remoteBaseDir)
+                } catch (e: Exception) {
+                    "失败: ${e.message ?: e.javaClass.simpleName}"
+                }
+                mainHandler.post {
+                    btnTestConnection.isEnabled = true
+                    btnTestConnection.text = "闭环测试连接"
+                    AppLogger.log("TEST", resultMsg)
+                    AlertDialog.Builder(this)
+                        .setTitle(if (resultMsg.startsWith("闭环自检通过")) "连接测试成功" else "连接测试失败")
+                        .setMessage(resultMsg)
+                        .setPositiveButton("知道了", null)
+                        .show()
+                }
+            }
+        }
+
+        btnPickCallRecDir.setOnClickListener {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                addFlags(
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                )
+            }
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, REQ_CALL_REC_TREE)
+        }
+
+        btnBattery.setOnClickListener { openBatteryOptimizationSettings() }
+        btnAppSettings.setOnClickListener { openAppDetailsSettings() }
+
+        btnClearLog.setOnClickListener {
+            AppLogger.clear()
+            toast("日志已清空")
+        }
+
+        // 切换策略开关立即生效并持久化
+        listOf(swAutoDelete, swStrictVerify, swWifiOnly, swAutoResume, swAutoBoot, swCaptureInternal, swDeleteOrigCall).forEach { sw ->
+            sw.setOnCheckedChangeListener { _, _ -> saveConfigQuietly() }
+        }
+    }
+
+    private fun saveConfigQuietly() {
+        runCatching { prefs.saveConfig(readConfigFromUi()) }
+    }
+
+    private fun requestPermissionsAndStart() {
+        val missing = mutableListOf<String>()
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            missing.add(Manifest.permission.RECORD_AUDIO)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            missing.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (missing.isNotEmpty()) {
+            requestPermissions(missing.toTypedArray(), REQ_PERMISSIONS)
+            return
+        }
+        startRecordingNow()
+    }
+
+    private fun startRecordingNow() {
+        val cfg = prefs.loadConfig()
+        if (cfg.captureInternalAudio && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val mpm = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            @Suppress("DEPRECATION")
+            startActivityForResult(mpm.createScreenCaptureIntent(), REQ_MEDIA_PROJECTION)
+            return
+        }
+        launchRecordingService()
+    }
+
+    private fun launchRecordingService() {
+        try {
+            RecordingService.start(this)
+            toast("全天候录音已启动")
+        } catch (e: Exception) {
+            val msg = "启动服务失败: ${e.message}"
+            AppLogger.log("SYS", msg)
+            toast(msg)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        when (requestCode) {
+            REQ_MEDIA_PROJECTION -> {
+                if (resultCode == RESULT_OK && data != null) {
+                    RecordingService.setPendingProjection(resultCode, data)
+                    AppLogger.log("MIX", "用户已授权单次手机内部声音录制")
+                    launchRecordingService()
+                } else {
+                    RecordingService.setPendingProjection(0, null)
+                    toast("未授权内音录制，已改为纯麦克风模式启动")
+                    launchRecordingService()
+                }
+            }
+            REQ_CALL_REC_TREE -> {
+                val treeUri = data?.data
+                if (resultCode == RESULT_OK && treeUri != null) {
+                    val flags = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                    runCatching { contentResolver.takePersistableUriPermission(treeUri, flags) }
+                    val updated = prefs.loadConfig().copy(callRecTreeUri = treeUri.toString())
+                    prefs.saveConfig(updated)
+                    renderCallRecStatus(treeUri.toString())
+                    AppLogger.log("CALL", "已永久关联系统通话录音目录: ${treeUri.lastPathSegment}")
+                    toast("已关联系统通话录音目录，后续自动同步上传")
+                }
+            }
+        }
+    }
+
+    private fun renderCallRecStatus(uriStr: String) {
+        tvCallRecStatus.text = if (uriStr.isNotBlank()) {
+            val seg = runCatching { Uri.parse(uriStr).lastPathSegment }.getOrNull() ?: uriStr
+            "系统通话录音同步: 已授权 ✓ ($seg)"
+        } else {
+            "系统通话录音同步: 未关联目录（小米请选 MIUI/sound_recorder/call_rec）"
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_PERMISSIONS) {
+            val micGranted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            if (micGranted) {
+                startRecordingNow()
+            } else {
+                toast("必须授予麦克风权限才能开始录音")
+            }
+            renderKeepAliveStatus()
+        }
+    }
+
+    private fun renderSnapshot(snap: ServiceSnapshot) {
+        val cfg = prefs.loadConfig()
+        val stats = prefs.loadStats()
+
+        val qDir = File(filesDir, "queue")
+        val qFiles = if (qDir.exists()) qDir.listFiles { f -> f.isFile && FormatUtils.isManagedAudioFileName(f.name) } ?: emptyArray() else emptyArray()
+        val qCount = if (snap.isRunning) snap.queueCount else qFiles.size
+        val qBytes = if (snap.isRunning) snap.queueBytes else qFiles.sumOf { it.length() }
+        val freeBytes = if (snap.freeSpaceBytes > 0L) snap.freeSpaceBytes else runCatching { StatFs(filesDir.absolutePath).availableBytes }.getOrDefault(0L)
+
+        tvBadge.text = snap.statusText
+        tvBadge.setTextColor(
+            when {
+                snap.diskAlert -> getColor(R.color.accent_danger)
+                snap.isRecordingNow -> getColor(R.color.accent_success)
+                snap.isRunning -> getColor(R.color.accent_warning)
+                else -> getColor(R.color.accent_primary)
+            }
+        )
+
+        val targetSec = if (snap.isRunning) snap.currentChunkTargetSec else cfg.chunkMinutes.toLong() * 60L
+        tvTimer.text = "${FormatUtils.formatDuration(snap.currentChunkElapsedSec)} / ${FormatUtils.formatDuration(targetSec)}"
+        tvQueue.text = "$qCount 片 · ${FormatUtils.formatBytes(qBytes)}"
+
+        val errLine = if (stats.lastError.isNotEmpty()) "\n最近错误: ${stats.lastError}" else ""
+        tvStats.text =
+            "累计上传: ${stats.uploadedCount} 片 (${FormatUtils.formatBytes(stats.uploadedBytes)}) | 自动删除: ${stats.deletedCount} 片\n" +
+                "手机可用空间: ${FormatUtils.formatBytes(freeBytes)} | 上次同步: ${FormatUtils.formatTimestamp(stats.lastUploadTimeMs)}$errLine"
+
+        tvCurrentFile.text = if (snap.currentChunkName.isNotEmpty()) {
+            "当前切片: ${snap.currentChunkName}"
+        } else {
+            "当前切片: 未开始"
+        }
+
+        if (snap.isRunning) {
+            btnToggleRecord.text = "停止录音并封口"
+            btnToggleRecord.setBackgroundResource(R.drawable.bg_btn_danger)
+        } else {
+            btnToggleRecord.text = "开始全天候录音"
+            btnToggleRecord.setBackgroundResource(R.drawable.bg_btn_primary)
+        }
+
+        btnSyncNow.isEnabled = !snap.isUploading
+        btnSyncNow.text = if (snap.isUploading) "同步中..." else "立即同步队列"
+    }
+
+    private fun renderKeepAliveStatus() {
+        val micOk = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val pm = getSystemService(POWER_SERVICE) as PowerManager
+        val batOk = pm.isIgnoringBatteryOptimizations(packageName)
+        tvKeepAliveStatus.text =
+            "麦克风权限: ${if (micOk) "已授予 ✓" else "未授予 ✗"}  |  忽略电池优化: ${if (batOk) "已开启 ✓" else "未开启 ⚠"}"
+    }
+
+    private fun renderLogs() {
+        val txt = AppLogger.getFormattedText()
+        tvLog.text = if (txt.isEmpty()) "暂无日志" else txt
+    }
+
+    @SuppressLint("BatteryLife")
+    private fun openBatteryOptimizationSettings() {
+        try {
+            val pm = getSystemService(POWER_SERVICE) as PowerManager
+            if (!pm.isIgnoringBatteryOptimizations(packageName)) {
+                val i = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                    data = Uri.parse("package:$packageName")
+                }
+                startActivity(i)
+            } else {
+                toast("已处于忽略电池优化白名单")
+            }
+        } catch (_: Exception) {
+            runCatching { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+        }
+    }
+
+    private fun openAppDetailsSettings() {
+        val i = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.parse("package:$packageName")
+        }
+        startActivity(i)
+    }
+
+    private fun applySystemBarInsets() {
+        val scrollView = findViewById<ScrollView>(R.id.rootScrollView)
+        ViewCompat.setOnApplyWindowInsetsListener(scrollView) { v, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+        ViewCompat.requestApplyInsets(scrollView)
+    }
+
+    private fun toast(msg: String) {
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    }
+
+    companion object {
+        private const val REQ_PERMISSIONS = 100
+        private const val REQ_MEDIA_PROJECTION = 101
+        private const val REQ_CALL_REC_TREE = 102
+        const val EXTRA_AUTO_START = "extra_auto_start"
+    }
+}

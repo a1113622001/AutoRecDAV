@@ -1,0 +1,26 @@
+# Changelog
+
+All notable changes to **AutoRecDAV** are documented in this file.
+
+## [1.2.0] - 2026-12-25
+### Added
+- **Internal Audio + Microphone Dual-Track Mixer** (`InternalAudioMixerRecorder`): Captures device playback audio (`AudioPlaybackCapture` + `MediaProjection`) mixed with microphone PCM16 using soft clipping and hardware AAC-LC (`MediaCodec` + `MediaMuxer`) on Android 10+. Single authorization per foreground service session, with graceful fallback to microphone-only mode.
+- **System Call Recording Auto-Import** (`CallRecordingImporter`): Uses persistent Android SAF directory permission (`ACTION_OPEN_DOCUMENT_TREE`, one-time authorization across reboots) to watch OEM call recording directories (e.g., `MIUI/sound_recorder/call_rec`), deduplicate by fingerprint, enqueue as `call_YYYYMMDD_HHmmss.<ext>`, upload/verify/delete automatically, and optionally remove source files.
+- **3-Color Timeline Distinction**: Highlights call recordings in purple on the 24-hour NVR timeline alongside green (remote WebDAV) and amber (local pending queue).
+- Added unit tests (`MixerAndCallTest`, total 21 tests passing).
+
+## [1.1.0] - 2026-12-25
+### Added
+- **NVR-Style 24-Hour Playback Timeline** (`DayTimelineView`, `TimelinePlanner`, `PlaybackActivity`): Integrated open-source **AndroidX Media3 ExoPlayer 1.5.1** + `media3-datasource-okhttp` to stream private WebDAV audio directly with Basic Auth.
+- Pinch-to-zoom & preset windows (`24h / 6h / 1h / 15m`), inertial scrolling, seamless multi-segment playlist stitching, automatic gap skipping, speed control (`1.0x - 2.0x`), date picker, and merged remote + local queue display.
+- Added `WebDavClient.listRecordingsInDir` (`PROPFIND Depth: 1`) and `TimelinePlannerTest`.
+
+## [1.0.1] - 2026-12-25
+### Fixed
+- Replaced `HttpsURLConnection` reflection workaround with **OkHttp 4.12.0** (Apache-2.0) to eliminate the Android `HttpsURLConnectionImpl` delegate bug where `MKCOL`/`PROPFIND` could be sent as `GET` and return `HTTP 404`.
+- Fixed Android 15 (targetSdk 35) Edge-to-Edge status bar and display cutout overlap using `WindowInsetsCompat`.
+- Added trailing-slash fallback for `MKCOL`, `PROPFIND` existence re-check, response body preview in error messages, and modal dialog display for self-test results.
+
+## [1.0.0] - 2026-12-25
+### Added
+- Initial open-source native Kotlin Android application: foreground microphone recording (`AAC/Opus`), seamless timed chunk rotation, isolated `recording/` → `queue/` directories, WebDAV streaming upload, secondary `HEAD`/`PROPFIND` byte-size verification before local deletion, Android Keystore `AES-256-GCM` credential storage, wake lock, call-interruption auto-resume watchdog, boot receiver with Android 14+ notification fallback, redacted runtime log, `install.bat`, and GitHub Actions CI workflow.

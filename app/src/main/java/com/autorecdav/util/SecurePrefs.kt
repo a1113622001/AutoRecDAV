@@ -1,0 +1,190 @@
+package com.autorecdav.util
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import com.autorecdav.model.AppConfig
+import com.autorecdav.model.AppStats
+import com.autorecdav.model.AudioProfile
+import java.nio.charset.StandardCharsets
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/**
+ * 配置与统计存储：WebDAV 密码使用 Android Keystore AES-256-GCM 加密后保存。
+ */
+class SecurePrefs(context: Context) {
+
+    private val prefs: SharedPreferences =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    fun loadConfig(): AppConfig {
+        val rawPwd = prefs.getString(KEY_PASSWORD_ENC, "") ?: ""
+        val decodedPwd = if (rawPwd.isNotEmpty()) decrypt(rawPwd) else ""
+        return AppConfig(
+            webDavUrl = prefs.getString(KEY_URL, "") ?: "",
+            username = prefs.getString(KEY_USERNAME, "") ?: "",
+            password = decodedPwd,
+            remoteBaseDir = prefs.getString(KEY_REMOTE_DIR, "/phone-rec") ?: "/phone-rec",
+            profile = AudioProfile.fromId(prefs.getString(KEY_PROFILE, AudioProfile.AAC_64_MONO.id)),
+            chunkMinutes = prefs.getInt(KEY_CHUNK_MINUTES, 30).coerceIn(1, 120),
+            autoDeleteAfterUpload = prefs.getBoolean(KEY_AUTO_DELETE, true),
+            strictVerifySize = prefs.getBoolean(KEY_STRICT_VERIFY, true),
+            wifiOnly = prefs.getBoolean(KEY_WIFI_ONLY, false),
+            autoResumeAfterInterrupt = prefs.getBoolean(KEY_AUTO_RESUME, true),
+            autoStartOnBoot = prefs.getBoolean(KEY_AUTO_START_BOOT, false),
+            minFreeMbAlert = prefs.getInt(KEY_MIN_FREE_MB, 512).coerceAtLeast(100),
+            captureInternalAudio = prefs.getBoolean(KEY_CAPTURE_INTERNAL, false),
+            callRecTreeUri = prefs.getString(KEY_CALL_REC_TREE_URI, "") ?: "",
+            deleteOriginalCallRec = prefs.getBoolean(KEY_DELETE_ORIG_CALL, false)
+        )
+    }
+
+    fun saveConfig(config: AppConfig) {
+        val encryptedPwd = if (config.password.isNotEmpty()) encrypt(config.password) else ""
+        prefs.edit()
+            .putString(KEY_URL, config.webDavUrl.trim())
+            .putString(KEY_USERNAME, config.username.trim())
+            .putString(KEY_PASSWORD_ENC, encryptedPwd)
+            .putString(KEY_REMOTE_DIR, config.remoteBaseDir.trim().ifEmpty { "/phone-rec" })
+            .putString(KEY_PROFILE, config.profile.id)
+            .putInt(KEY_CHUNK_MINUTES, config.chunkMinutes.coerceIn(1, 120))
+            .putBoolean(KEY_AUTO_DELETE, config.autoDeleteAfterUpload)
+            .putBoolean(KEY_STRICT_VERIFY, config.strictVerifySize)
+            .putBoolean(KEY_WIFI_ONLY, config.wifiOnly)
+            .putBoolean(KEY_AUTO_RESUME, config.autoResumeAfterInterrupt)
+            .putBoolean(KEY_AUTO_START_BOOT, config.autoStartOnBoot)
+            .putInt(KEY_MIN_FREE_MB, config.minFreeMbAlert.coerceAtLeast(100))
+            .putBoolean(KEY_CAPTURE_INTERNAL, config.captureInternalAudio)
+            .putString(KEY_CALL_REC_TREE_URI, config.callRecTreeUri.trim())
+            .putBoolean(KEY_DELETE_ORIG_CALL, config.deleteOriginalCallRec)
+            .apply()
+    }
+
+    fun loadImportedCallFingerprints(): Set<String> {
+        val raw = prefs.getString(KEY_IMPORTED_CALL_FPS, "") ?: ""
+        if (raw.isEmpty()) return emptySet()
+        return raw.split('\n').filter { it.isNotBlank() }.toSet()
+    }
+
+    fun saveImportedCallFingerprints(fps: Set<String>) {
+        // 仅保留最近 500 条指纹防 SharedPreferences 膨胀
+        val trimmed = fps.toList().takeLast(500).joinToString("\n")
+        prefs.edit().putString(KEY_IMPORTED_CALL_FPS, trimmed).apply()
+    }
+
+    fun loadStats(): AppStats = AppStats(
+        uploadedCount = prefs.getInt(KEY_STAT_UPLOADED_COUNT, 0),
+        uploadedBytes = prefs.getLong(KEY_STAT_UPLOADED_BYTES, 0L),
+        deletedCount = prefs.getInt(KEY_STAT_DELETED_COUNT, 0),
+        lastUploadTimeMs = prefs.getLong(KEY_STAT_LAST_UPLOAD_MS, 0L),
+        lastError = prefs.getString(KEY_STAT_LAST_ERROR, "") ?: ""
+    )
+
+    fun recordUploadSuccess(bytes: Long, deleted: Boolean) {
+        val cur = loadStats()
+        prefs.edit()
+            .putInt(KEY_STAT_UPLOADED_COUNT, cur.uploadedCount + 1)
+            .putLong(KEY_STAT_UPLOADED_BYTES, cur.uploadedBytes + bytes)
+            .putInt(KEY_STAT_DELETED_COUNT, cur.deletedCount + if (deleted) 1 else 0)
+            .putLong(KEY_STAT_LAST_UPLOAD_MS, System.currentTimeMillis())
+            .putString(KEY_STAT_LAST_ERROR, "")
+            .apply()
+    }
+
+    fun recordError(message: String) {
+        prefs.edit()
+            .putString(KEY_STAT_LAST_ERROR, message.take(240))
+            .apply()
+    }
+
+    private fun getOrCreateKey(): SecretKey {
+        val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        val existing = ks.getKey(KEY_ALIAS, null)
+        if (existing is SecretKey) return existing
+
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+        val spec = KeyGenParameterSpec.Builder(
+            KEY_ALIAS,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .build()
+        generator.init(spec)
+        return generator.generateKey()
+    }
+
+    private fun encrypt(plain: String): String {
+        return try {
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+            val iv = cipher.iv
+            val ct = cipher.doFinal(plain.toByteArray(StandardCharsets.UTF_8))
+            val ivB64 = Base64.encodeToString(iv, Base64.NO_WRAP)
+            val ctB64 = Base64.encodeToString(ct, Base64.NO_WRAP)
+            "v1:$ivB64:$ctB64"
+        } catch (_: Exception) {
+            // 极少数魔改 ROM Keystore 异常时的私有目录降级
+            "raw:${Base64.encodeToString(plain.toByteArray(StandardCharsets.UTF_8), Base64.NO_WRAP)}"
+        }
+    }
+
+    private fun decrypt(stored: String): String {
+        return try {
+            when {
+                stored.startsWith("v1:") -> {
+                    val parts = stored.split(":")
+                    if (parts.size != 3) return ""
+                    val iv = Base64.decode(parts[1], Base64.NO_WRAP)
+                    val ct = Base64.decode(parts[2], Base64.NO_WRAP)
+                    val cipher = Cipher.getInstance(TRANSFORMATION)
+                    cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(128, iv))
+                    String(cipher.doFinal(ct), StandardCharsets.UTF_8)
+                }
+                stored.startsWith("raw:") -> {
+                    String(Base64.decode(stored.removePrefix("raw:"), Base64.NO_WRAP), StandardCharsets.UTF_8)
+                }
+                else -> ""
+            }
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    companion object {
+        private const val PREFS_NAME = "autorecdav_prefs"
+        private const val ANDROID_KEYSTORE = "AndroidKeyStore"
+        private const val KEY_ALIAS = "autorecdav_pwd_key"
+        private const val TRANSFORMATION = "AES/GCM/NoPadding"
+
+        private const val KEY_URL = "webdav_url"
+        private const val KEY_USERNAME = "webdav_user"
+        private const val KEY_PASSWORD_ENC = "webdav_pass_enc"
+        private const val KEY_REMOTE_DIR = "webdav_remote_dir"
+        private const val KEY_PROFILE = "audio_profile"
+        private const val KEY_CHUNK_MINUTES = "chunk_minutes"
+        private const val KEY_AUTO_DELETE = "auto_delete"
+        private const val KEY_STRICT_VERIFY = "strict_verify"
+        private const val KEY_WIFI_ONLY = "wifi_only"
+        private const val KEY_AUTO_RESUME = "auto_resume"
+        private const val KEY_AUTO_START_BOOT = "auto_start_boot"
+        private const val KEY_MIN_FREE_MB = "min_free_mb"
+        private const val KEY_CAPTURE_INTERNAL = "capture_internal_audio"
+        private const val KEY_CALL_REC_TREE_URI = "call_rec_tree_uri"
+        private const val KEY_DELETE_ORIG_CALL = "delete_orig_call_rec"
+        private const val KEY_IMPORTED_CALL_FPS = "imported_call_fps"
+
+        private const val KEY_STAT_UPLOADED_COUNT = "stat_uploaded_count"
+        private const val KEY_STAT_UPLOADED_BYTES = "stat_uploaded_bytes"
+        private const val KEY_STAT_DELETED_COUNT = "stat_deleted_count"
+        private const val KEY_STAT_LAST_UPLOAD_MS = "stat_last_upload_ms"
+        private const val KEY_STAT_LAST_ERROR = "stat_last_error"
+    }
+}
