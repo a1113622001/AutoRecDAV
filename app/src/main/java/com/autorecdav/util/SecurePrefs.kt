@@ -51,6 +51,7 @@ class SecurePrefs(context: Context) {
             callRecTreeUri = prefs.getString(KEY_CALL_REC_TREE_URI, "") ?: "",
             deleteOriginalCallRec = prefs.getBoolean(KEY_DELETE_ORIG_CALL, false),
             aiEnabled = prefs.getBoolean(KEY_AI_ENABLED, false),
+            asrAutoRun = prefs.getBoolean(KEY_ASR_AUTO_RUN, false),
             aiAutoSyncSummary = prefs.getBoolean(KEY_AI_AUTO_SYNC, true),
             asrApiBase = prefs.getString(KEY_ASR_BASE, "https://api.siliconflow.cn/v1") ?: "https://api.siliconflow.cn/v1",
             asrApiKey = decodedAsrKey,
@@ -111,6 +112,7 @@ class SecurePrefs(context: Context) {
             .putString(KEY_CALL_REC_TREE_URI, sanitized.callRecTreeUri)
             .putBoolean(KEY_DELETE_ORIG_CALL, sanitized.deleteOriginalCallRec)
             .putBoolean(KEY_AI_ENABLED, sanitized.aiEnabled)
+            .putBoolean(KEY_ASR_AUTO_RUN, sanitized.asrAutoRun)
             .putBoolean(KEY_AI_AUTO_SYNC, sanitized.aiAutoSyncSummary)
             .putString(KEY_ASR_BASE, sanitized.asrApiBase)
             .putString(KEY_ASR_KEY_ENC, encryptedAsrKey)
@@ -238,6 +240,7 @@ class SecurePrefs(context: Context) {
         private const val KEY_DELETE_ORIG_CALL = "delete_orig_call_rec"
         private const val KEY_IMPORTED_CALL_FPS = "imported_call_fps"
         private const val KEY_AI_ENABLED = "ai_enabled"
+        private const val KEY_ASR_AUTO_RUN = "ai_asr_auto_run"
         private const val KEY_AI_AUTO_SYNC = "ai_auto_sync_summary"
         private const val KEY_ASR_BASE = "ai_asr_base"
         private const val KEY_ASR_KEY_ENC = "ai_asr_key_enc"

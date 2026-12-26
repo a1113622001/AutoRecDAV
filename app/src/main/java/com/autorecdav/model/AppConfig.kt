@@ -70,6 +70,7 @@ data class AppConfig(
     val deleteOriginalCallRec: Boolean = false,
     // === AI 纪要与双模检索（默认关闭，纯加法独立开关） ===
     val aiEnabled: Boolean = false,
+    val asrAutoRun: Boolean = false,
     val aiAutoSyncSummary: Boolean = true,
     val asrApiBase: String = "https://api.siliconflow.cn/v1",
     val asrApiKey: String = "",

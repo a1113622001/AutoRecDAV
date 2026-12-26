@@ -50,6 +50,64 @@ object AiTextFilter {
     }
 }
 
+/** 共用 OpenAI 兼容 /v1/models 模型列表拉取工具 */
+object ModelDiscoveryClient {
+    private val AUDIO_KEYWORDS = listOf("asr", "sense", "whisper", "voice", "audio", "diarize", "paraformer", "tele", "speech")
+
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
+        .build()
+
+    fun fetchModels(apiBase: String, apiKey: String, preferAudio: Boolean): List<String> {
+        val baseUrl = apiBase.trim().trimEnd('/')
+        require(baseUrl.startsWith("http://", true) || baseUrl.startsWith("https://", true)) {
+            "接口地址必须以 http:// 或 https:// 开头"
+        }
+        val reqBuilder = Request.Builder()
+            .url("$baseUrl/models")
+            .get()
+        if (apiKey.isNotBlank()) {
+            reqBuilder.header("Authorization", "Bearer ${apiKey.trim()}")
+        }
+        http.newCall(reqBuilder.build()).execute().use { resp ->
+            val bodyStr = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) {
+                throw IOException("拉取模型失败 (HTTP ${resp.code}): ${bodyStr.take(160)}")
+            }
+            return parseModelIds(bodyStr, preferAudio)
+        }
+    }
+
+    internal fun parseModelIds(jsonRaw: String, preferAudio: Boolean): List<String> {
+        val root = JSONObject(jsonRaw)
+        val arr = root.optJSONArray("data") ?: return emptyList()
+        val ids = mutableListOf<String>()
+        val seen = mutableSetOf<String>()
+        for (i in 0 until arr.length()) {
+            val id = arr.optJSONObject(i)?.optString("id", "")?.trim().orEmpty()
+            if (id.isNotEmpty() && seen.add(id)) {
+                ids.add(id)
+            }
+        }
+        return if (preferAudio) {
+            ids.sortedWith(
+                compareByDescending<String> { id ->
+                    val low = id.lowercase()
+                    AUDIO_KEYWORDS.any { low.contains(it) }
+                }.thenBy { it.lowercase() }
+            )
+        } else {
+            ids.sortedWith(
+                compareByDescending<String> { id ->
+                    val low = id.lowercase()
+                    !AUDIO_KEYWORDS.any { low.contains(it) } && !low.contains("embed") && !low.contains("rerank") && !low.contains("bge-")
+                }.thenBy { it.lowercase() }
+            )
+        }
+    }
+}
+
 /** 独立转文字 API 客户端（兼容 OpenAI /v1/audio/transcriptions） */
 class AsrApiClient(
     apiBase: String,

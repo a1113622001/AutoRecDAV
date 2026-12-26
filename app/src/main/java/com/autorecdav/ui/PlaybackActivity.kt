@@ -265,7 +265,7 @@ class PlaybackActivity : Activity() {
         findViewById<Button>(R.id.btnOpenAiFromPlayback).setOnClickListener {
             val i = Intent(this, AiAssistantActivity::class.java).apply {
                 putExtra(AiAssistantActivity.EXTRA_INITIAL_DATE, SimpleDateFormat("yyyy-MM-dd", Locale.US).format(selectedDay.time))
-                putExtra(AiAssistantActivity.EXTRA_INITIAL_TAB, 1)
+                putExtra(AiAssistantActivity.EXTRA_INITIAL_TAB, 2)
             }
             startActivity(i)
         }

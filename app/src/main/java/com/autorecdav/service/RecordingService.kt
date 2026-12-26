@@ -22,6 +22,7 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.os.StatFs
 import com.autorecdav.R
+import com.autorecdav.ai.AutoTranscribeManager
 import com.autorecdav.model.AppConfig
 import com.autorecdav.model.AudioProfile
 import com.autorecdav.model.ServiceSnapshot
@@ -590,6 +591,10 @@ class RecordingService : Service() {
             val result = engine.syncQueue(queueDir)
             if (result.failed > 0 && result.lastError.isNotEmpty()) {
                 prefs.recordError(result.lastError)
+            }
+            if (result.succeeded > 0 && config.aiEnabled && config.asrAutoRun && config.isAsrConfigured) {
+                val todayStr = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+                AutoTranscribeManager.startBatch(applicationContext, todayStr)
             }
             checkDiskAlert(config)
         } catch (e: Exception) {

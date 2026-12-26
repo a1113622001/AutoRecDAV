@@ -2,6 +2,14 @@
 
 All notable changes to **AutoRecDAV** are documented in this file.
 
+## [1.4.0] - 2026-12-26
+### Added
+- **Live Transcription Progress Dashboard** (`AutoTranscribeManager` + Progress Tab): Visual progress bar (`Done / Total %`) and per-chunk list clearly distinguishing `Done`, `Running`, `Pending`, and `Failed`. Tap any done chunk to read its full plaintext transcript or jump to playback; tap any pending/failed chunk to transcribe it on demand.
+- **Independent Auto-Transcribe Switch** (`asrAutoRun`, default `false`): When both `aiEnabled` and `asrAutoRun` are turned on, newly uploaded recordings automatically trigger background incremental ASR transcription without blocking `RecordingService`.
+- **One-Tap Model Discovery on Both APIs** (`ModelDiscoveryClient`): Added **Fetch Models** buttons for both `ASR` (prioritizing speech/ASR models for ambient and call inputs) and `LLM` (prioritizing chat models), querying `GET {base}/models` directly.
+- **Direct Plaintext Browser**: Added **All Plaintext** button in Search tab to browse the entire day's chronological transcript directly and tap any line to jump straight into the 24h playback timeline.
+- Added `ModelsAndProgressTest` unit tests (28 total tests passing).
+
 ## [1.3.0] - 2026-12-26
 ### Added (Additive & Opt-In, Zero Impact on Existing Recording Flow)
 - **On-Device AI Summaries & Dual-Mode Search** (`AiAssistantActivity`, `com.autorecdav.ai.*`), disabled by default behind an independent toggle (`aiEnabled = false`):
