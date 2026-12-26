@@ -2,6 +2,12 @@
 
 All notable changes to **AutoRecDAV** are documented in this file.
 
+## [1.2.2] - 2026-12-26
+### Fixed / Polished
+- Added active-call state detection (`AudioManager.mode`: `MODE_RINGTONE` / `MODE_IN_CALL` / `MODE_IN_COMMUNICATION`) in `RecordingService.onWatchdogTick()` to cleanly finalize the current chunk and pause silently during phone/VoIP calls instead of repeatedly restarting every 20s and creating short silent fragments.
+- Automatically resumes ambient recording immediately after the call ends and triggers a delayed SAF call-recording scan to pick up the newly saved call file promptly.
+- Added unit test coverage for `shouldPauseForAudioMode` (22 tests passing).
+
 ## [1.2.1] - 2026-12-25
 ### Changed / Optimized
 - Added in-memory caching in `SecurePrefs` plus lightweight `loadChunkMinutesFast()` / `loadMinFreeMbAlertFast()` accessors to eliminate repeated per-second / per-10s Android Keystore `AES-GCM` decryption IPC calls.

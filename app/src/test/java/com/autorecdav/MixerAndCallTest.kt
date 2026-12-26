@@ -1,9 +1,11 @@
 package com.autorecdav
 
+import android.media.AudioManager
 import com.autorecdav.playback.CallRecordingImporter
 import com.autorecdav.playback.RecordingSource
 import com.autorecdav.playback.TimelinePlanner
 import com.autorecdav.service.InternalAudioMixerRecorder
+import com.autorecdav.service.RecordingService
 import com.autorecdav.util.FormatUtils
 import com.autorecdav.webdav.WebDavClient
 import org.junit.Assert.assertEquals
@@ -65,5 +67,13 @@ class MixerAndCallTest {
         val parsed = WebDavClient.parsePropfindDirectoryList(xml)
         assertEquals(1, parsed.size)
         assertEquals("call_20261225_203015.mp3", parsed[0].fileName)
+    }
+
+    @Test
+    fun shouldPauseForAudioMode_pausesDuringCallAndResumesWhenNormal() {
+        assertTrue(RecordingService.shouldPauseForAudioMode(AudioManager.MODE_RINGTONE))
+        assertTrue(RecordingService.shouldPauseForAudioMode(AudioManager.MODE_IN_CALL))
+        assertTrue(RecordingService.shouldPauseForAudioMode(AudioManager.MODE_IN_COMMUNICATION))
+        assertFalse(RecordingService.shouldPauseForAudioMode(AudioManager.MODE_NORMAL))
     }
 }

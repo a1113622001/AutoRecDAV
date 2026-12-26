@@ -62,6 +62,7 @@ class RecordingService : Service() {
     private var lastUploadTriggerMs = 0L
     private var lastCallScanMs = 0L
     private var silencedDetected = false
+    private var waitingCallEnd = false
     private var lastNotifUpdateMs = 0L
     private var lastNotifText = ""
     private var resumeAttemptCount = 0
@@ -218,6 +219,32 @@ class RecordingService : Service() {
         val now = System.currentTimeMillis()
         val targetMs = config.chunkMinutes.toLong().coerceAtLeast(1L) * 60_000L
 
+        // 检测系统通话 / VoIP 通话状态：期间静默暂停，挂断后再恢复，避免产生 20s 静音碎片
+        val inCall = isInActiveCall()
+        if (inCall) {
+            if (isRecordingNow) {
+                AppLogger.log("REC", "检测到通话开始，封口当前切片并暂停等待挂断")
+                stopRecordingAndEnqueue(reason = "来电/通话暂停")
+                silencedDetected = false
+                triggerUploadAsync(manual = false)
+            }
+            if (!waitingCallEnd) {
+                waitingCallEnd = true
+                updateNotification("通话中，挂断后自动恢复录音")
+            }
+            publishSnapshot("通话中（等待挂断恢复）")
+            return
+        } else if (waitingCallEnd) {
+            waitingCallEnd = false
+            AppLogger.log("REC", "检测到通话结束，自动恢复环境录音")
+            if (config.autoResumeAfterInterrupt && !isRecordingNow) {
+                startNewChunk()
+            }
+            // 延迟一拍主动扫描一次系统刚落盘的通话录音
+            workerHandler?.postDelayed({ scanCallRecordingsIfDue(force = true) }, 18_000L)
+            return
+        }
+
         if (!isRecordingNow) {
             if (config.autoResumeAfterInterrupt) {
                 resumeAttemptCount++
@@ -229,15 +256,15 @@ class RecordingService : Service() {
             return
         }
 
-        // 若持续被通话抢占，先封口当前片，等解锁或下轮恢复
+        // 若持续被其他应用抢占（非通话），先封口当前片，等解锁或下轮恢复
         if (silencedDetected && now - chunkStartMs >= 15_000L) {
             AppLogger.log("REC", "麦克风持续静音被抢占，先封口已录制片段并等待恢复")
             stopRecordingAndEnqueue(reason = "抢麦静音中断")
             silencedDetected = false
             triggerUploadAsync(manual = false)
-            if (config.autoResumeAfterInterrupt) {
+            if (config.autoResumeAfterInterrupt && !isInActiveCall()) {
                 workerHandler?.postDelayed({
-                    if (isServiceRunning && !isRecordingNow) {
+                    if (isServiceRunning && !isRecordingNow && !isInActiveCall()) {
                         startNewChunk()
                     }
                 }, 3_000L)
@@ -605,6 +632,10 @@ class RecordingService : Service() {
         }
     }
 
+    private fun isInActiveCall(): Boolean {
+        return runCatching { shouldPauseForAudioMode(audioManager.mode) }.getOrDefault(false)
+    }
+
     private fun isWifiConnected(): Boolean {
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val net = cm.activeNetwork ?: return false
@@ -741,6 +772,12 @@ class RecordingService : Service() {
         const val CHANNEL_ALERT = "autorecdav_alert"
         const val NOTIF_ID = 1001
         const val NOTIF_ALERT_ID = 1002
+
+        internal fun shouldPauseForAudioMode(mode: Int): Boolean {
+            return mode == AudioManager.MODE_RINGTONE ||
+                mode == AudioManager.MODE_IN_CALL ||
+                mode == AudioManager.MODE_IN_COMMUNICATION
+        }
 
         private const val WATCHDOG_INTERVAL_MS = 10_000L
         private const val WATCHDOG_LONG_INTERVAL_MS = 20_000L
