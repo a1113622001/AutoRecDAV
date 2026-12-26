@@ -76,9 +76,9 @@ data class AppConfig(
     val asrApiKey: String = "",
     val asrModel: String = "FunAudioLLM/SenseVoiceSmall",
     val asrCallModel: String = "XingChenAGI/XingChenASR-Diarize-V3.0",
-    val llmApiBase: String = "https://moyuu.cc/v1",
+    val llmApiBase: String = "",
     val llmApiKey: String = "",
-    val llmModel: String = "deepseek-v4.1-flash-1214"
+    val llmModel: String = ""
 ) {
     val isWebDavConfigured: Boolean
         get() = webDavUrl.trim().isNotEmpty()
@@ -88,6 +88,37 @@ data class AppConfig(
 
     val isLlmConfigured: Boolean
         get() = llmApiBase.trim().isNotEmpty() && llmModel.trim().isNotEmpty()
+
+    /** 仅更新主界面拥有的字段，严格保留 AI 配置、通话目录授权与告警阈值等其余字段 */
+    fun withMainUiSettings(
+        webDavUrl: String,
+        username: String,
+        password: String,
+        remoteBaseDir: String,
+        profile: AudioProfile,
+        chunkMinutes: Int,
+        autoDeleteAfterUpload: Boolean,
+        strictVerifySize: Boolean,
+        wifiOnly: Boolean,
+        autoResumeAfterInterrupt: Boolean,
+        autoStartOnBoot: Boolean,
+        captureInternalAudio: Boolean,
+        deleteOriginalCallRec: Boolean
+    ): AppConfig = copy(
+        webDavUrl = webDavUrl,
+        username = username,
+        password = password,
+        remoteBaseDir = remoteBaseDir,
+        profile = profile,
+        chunkMinutes = chunkMinutes,
+        autoDeleteAfterUpload = autoDeleteAfterUpload,
+        strictVerifySize = strictVerifySize,
+        wifiOnly = wifiOnly,
+        autoResumeAfterInterrupt = autoResumeAfterInterrupt,
+        autoStartOnBoot = autoStartOnBoot,
+        captureInternalAudio = captureInternalAudio,
+        deleteOriginalCallRec = deleteOriginalCallRec
+    )
 }
 
 data class AppStats(
@@ -95,7 +126,8 @@ data class AppStats(
     val uploadedBytes: Long = 0L,
     val deletedCount: Int = 0,
     val lastUploadTimeMs: Long = 0L,
-    val lastError: String = ""
+    val lastError: String = "",
+    val totalRecordedSec: Long = 0L
 )
 
 data class ServiceSnapshot(
@@ -103,8 +135,11 @@ data class ServiceSnapshot(
     val isRecordingNow: Boolean = false,
     val activeProfileLabel: String = AudioProfile.AAC_64_MONO.label,
     val currentChunkName: String = "",
+    val currentChunkStartMs: Long = 0L,
     val currentChunkElapsedSec: Long = 0L,
     val currentChunkTargetSec: Long = 1800L,
+    val sessionCompletedSec: Long = 0L,
+    val sessionRecordedSec: Long = 0L,
     val isUploading: Boolean = false,
     val queueCount: Int = 0,
     val queueBytes: Long = 0L,

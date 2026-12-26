@@ -37,6 +37,37 @@ object FormatUtils {
         }
     }
 
+    /**
+     * 基于当前切片起始时间戳实时计算已录秒数；未在录音或时间戳无效时回退至快照值。
+     * 防止系统时间回拨出现负数。
+     */
+    fun computeLiveElapsedSec(
+        isRecordingNow: Boolean,
+        chunkStartMs: Long,
+        fallbackElapsedSec: Long = 0L,
+        nowMs: Long = System.currentTimeMillis()
+    ): Long {
+        if (!isRecordingNow) return 0L
+        if (chunkStartMs > 0L) {
+            return ((nowMs - chunkStartMs) / 1000L).coerceAtLeast(0L)
+        }
+        return fallbackElapsedSec.coerceAtLeast(0L)
+    }
+
+    /**
+     * 计算累计录音时长显示值（已完成秒数 + 当前切片实时秒数）。
+     */
+    fun computeCumulativeRecordedSec(
+        completedSec: Long,
+        isRecordingNow: Boolean,
+        chunkStartMs: Long,
+        fallbackElapsedSec: Long = 0L,
+        nowMs: Long = System.currentTimeMillis()
+    ): Long {
+        val base = completedSec.coerceAtLeast(0L)
+        return base + computeLiveElapsedSec(isRecordingNow, chunkStartMs, fallbackElapsedSec, nowMs)
+    }
+
     fun formatTimestamp(timeMs: Long): String {
         if (timeMs <= 0L) return "无"
         return SimpleDateFormat("MM-dd HH:mm:ss", Locale.US).format(Date(timeMs))

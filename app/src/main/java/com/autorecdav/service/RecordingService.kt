@@ -60,6 +60,7 @@ class RecordingService : Service() {
     private var currentFile: File? = null
     private var activeProfile: AudioProfile = AudioProfile.AAC_64_MONO
     private var chunkStartMs = 0L
+    private var sessionCompletedSec = 0L
     private var lastUploadTriggerMs = 0L
     private var lastCallScanMs = 0L
     private var silencedDetected = false
@@ -169,6 +170,7 @@ class RecordingService : Service() {
                 workerHandler?.post {
                     if (!isServiceRunning) {
                         isServiceRunning = true
+                        sessionCompletedSec = 0L
                         acquireWakeLock()
                         if (hasProjRequest) {
                             initMediaProjectionIfPending()
@@ -295,10 +297,12 @@ class RecordingService : Service() {
         publishSnapshot(status)
         val notifIntervalMs = if (config.chunkMinutes >= 10) NOTIF_LONG_INTERVAL_MS else NOTIF_SHORT_INTERVAL_MS
         if (now - lastNotifUpdateMs >= notifIntervalMs) {
-            val elapsedStr = FormatUtils.formatDuration(elapsedMs / 1000L)
+            val elapsedSec = (elapsedMs / 1000L).coerceAtLeast(0L)
+            val elapsedStr = FormatUtils.formatDuration(elapsedSec)
+            val sessionStr = FormatUtils.formatDuration(sessionCompletedSec + elapsedSec)
             val qCount = listQueueFiles().size
             val suffix = if (qCount > 0) " · 待传 $qCount 片" else ""
-            updateNotification("$status ($elapsedStr)$suffix")
+            updateNotification("$status ($elapsedStr · 累计 $sessionStr)$suffix")
             lastNotifUpdateMs = now
         }
     }
@@ -487,6 +491,12 @@ class RecordingService : Service() {
         val f = currentFile
         val mr = recorder
         val mix = mixerRecorder
+        val chunkDurSec = if (chunkStartMs > 0L) {
+            ((System.currentTimeMillis() - chunkStartMs) / 1000L).coerceAtLeast(0L)
+        } else {
+            0L
+        }
+        chunkStartMs = 0L
         recorder = null
         mixerRecorder = null
         currentFile = null
@@ -505,7 +515,7 @@ class RecordingService : Service() {
         }
 
         if (f != null && f.exists()) {
-            enqueueFile(f, reason)
+            enqueueFile(f, reason, chunkDurSec)
         }
     }
 
@@ -528,7 +538,7 @@ class RecordingService : Service() {
         }
     }
 
-    private fun enqueueFile(file: File, reason: String) {
+    private fun enqueueFile(file: File, reason: String, durationSec: Long = 0L) {
         val size = file.length()
         if (size < MIN_VALID_BYTES) {
             runCatching { file.delete() }
@@ -542,6 +552,10 @@ class RecordingService : Service() {
                 file.copyTo(target, overwrite = true)
                 file.delete()
             }
+        }
+        if (durationSec > 0L) {
+            sessionCompletedSec += durationSec
+            prefs.recordRecordedDuration(durationSec)
         }
         AppLogger.log("REC", "切片已封口入队 ($reason): ${target.name} (${FormatUtils.formatBytes(target.length())})")
     }
@@ -745,18 +759,18 @@ class RecordingService : Service() {
         val qFiles = listQueueFiles()
         val qBytes = qFiles.sumOf { it.length() }
         val freeBytes = getFreeSpaceBytes()
-        val elapsedSec = if (isRecordingNow && chunkStartMs > 0L) {
-            (System.currentTimeMillis() - chunkStartMs) / 1000L
-        } else {
-            0L
-        }
+        val activeStartMs = if (isRecordingNow && chunkStartMs > 0L) chunkStartMs else 0L
+        val elapsedSec = FormatUtils.computeLiveElapsedSec(isRecordingNow, activeStartMs)
         val snap = ServiceSnapshot(
             isRunning = isServiceRunning,
             isRecordingNow = isRecordingNow,
             activeProfileLabel = activeProfile.label,
             currentChunkName = currentFile?.name ?: "",
+            currentChunkStartMs = activeStartMs,
             currentChunkElapsedSec = elapsedSec,
             currentChunkTargetSec = chunkMinutes.toLong() * 60L,
+            sessionCompletedSec = sessionCompletedSec,
+            sessionRecordedSec = sessionCompletedSec + elapsedSec,
             isUploading = isUploading.get(),
             queueCount = qFiles.size,
             queueBytes = qBytes,

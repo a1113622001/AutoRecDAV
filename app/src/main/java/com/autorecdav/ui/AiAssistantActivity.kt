@@ -103,8 +103,13 @@ class AiAssistantActivity : Activity() {
     private lateinit var btnFetchAsrModels: Button
     private lateinit var btnFetchAsrCallModels: Button
     private lateinit var btnFetchLlmModels: Button
+    private lateinit var btnToggleAsrKey: Button
+    private lateinit var btnToggleLlmKey: Button
     private lateinit var btnSaveAiConfig: Button
     private lateinit var btnTestLlm: Button
+
+    private var showAsrKey = false
+    private var showLlmKey = false
 
     private lateinit var panelProgress: LinearLayout
     private lateinit var panelSummary: LinearLayout
@@ -218,6 +223,8 @@ class AiAssistantActivity : Activity() {
         btnFetchAsrModels = findViewById(R.id.btnFetchAsrModels)
         btnFetchAsrCallModels = findViewById(R.id.btnFetchAsrCallModels)
         btnFetchLlmModels = findViewById(R.id.btnFetchLlmModels)
+        btnToggleAsrKey = findViewById(R.id.btnToggleAsrKey)
+        btnToggleLlmKey = findViewById(R.id.btnToggleLlmKey)
         btnSaveAiConfig = findViewById(R.id.btnSaveAiConfig)
         btnTestLlm = findViewById(R.id.btnTestLlm)
 
@@ -398,6 +405,30 @@ class AiAssistantActivity : Activity() {
                 title = "选择大模型 (LLM)",
                 targetEdit = etLlmModel
             )
+        }
+
+        btnToggleAsrKey.setOnClickListener {
+            showAsrKey = !showAsrKey
+            val pos = etAsrKey.selectionStart
+            etAsrKey.inputType = if (showAsrKey) {
+                android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            } else {
+                android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            }
+            etAsrKey.setSelection(pos.coerceIn(0, etAsrKey.text.length))
+            btnToggleAsrKey.text = if (showAsrKey) "隐藏" else "显示"
+        }
+
+        btnToggleLlmKey.setOnClickListener {
+            showLlmKey = !showLlmKey
+            val pos = etLlmKey.selectionStart
+            etLlmKey.inputType = if (showLlmKey) {
+                android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            } else {
+                android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            }
+            etLlmKey.setSelection(pos.coerceIn(0, etLlmKey.text.length))
+            btnToggleLlmKey.text = if (showLlmKey) "隐藏" else "显示"
         }
 
         btnSaveAiConfig.setOnClickListener {
@@ -723,7 +754,7 @@ class AiAssistantActivity : Activity() {
 
                 mainHandler.post {
                     btnRunAiDay.isEnabled = true
-                    btnRunAiDay.text = "生成纪要并同步云端"
+                    btnRunAiDay.text = "生成并同步"
                     loadLocalCacheForSelectedDay()
                     val msg = "纪要已生成" + if (cfg.aiAutoSyncSummary) "并上传云端" else ""
                     setStatus(msg)
@@ -732,7 +763,7 @@ class AiAssistantActivity : Activity() {
             } catch (e: Exception) {
                 mainHandler.post {
                     btnRunAiDay.isEnabled = true
-                    btnRunAiDay.text = "生成纪要并同步云端"
+                    btnRunAiDay.text = "生成并同步"
                     val msg = "生成失败: ${e.message ?: e.javaClass.simpleName}"
                     setStatus(msg)
                     AlertDialog.Builder(this)
@@ -805,7 +836,7 @@ class AiAssistantActivity : Activity() {
                 val res = AiSearchEngine.aiSearch(loadedBundle.segments, llm, q)
                 mainHandler.post {
                     btnSearchAi.isEnabled = true
-                    btnSearchAi.text = "AI 语义问答"
+                    btnSearchAi.text = "AI 问答"
                     tvAiAnswer.text = res.answer
                     searchHits = res.citations
                     hitsAdapter.notifyDataSetChanged()
@@ -813,7 +844,7 @@ class AiAssistantActivity : Activity() {
             } catch (e: Exception) {
                 mainHandler.post {
                     btnSearchAi.isEnabled = true
-                    btnSearchAi.text = "AI 语义问答"
+                    btnSearchAi.text = "AI 问答"
                     tvAiAnswer.text = "AI 检索失败: ${e.message ?: e.javaClass.simpleName}"
                 }
             }

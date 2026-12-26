@@ -6,39 +6,37 @@
     android:background="@color/bg_page"
     android:orientation="vertical"
     android:paddingLeft="14dp"
-    android:paddingTop="8dp"
+    android:paddingTop="6dp"
     android:paddingRight="14dp"
     android:paddingBottom="10dp">
 
     <!-- 顶部栏 -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="48dp"
         android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingBottom="8dp">
+        android:orientation="horizontal">
 
         <Button
             android:id="@+id/btnAiBack"
-            android:layout_width="wrap_content"
-            android:layout_height="38dp"
+            android:layout_width="40dp"
+            android:layout_height="36dp"
             android:background="@drawable/bg_btn_secondary"
-            android:minWidth="60dp"
-            android:paddingLeft="10dp"
-            android:paddingRight="10dp"
-            android:text="← 返回"
+            android:minWidth="0dp"
+            android:padding="0dp"
+            android:text="‹"
             android:textAllCaps="false"
             android:textColor="@color/text_primary"
-            android:textSize="13sp" />
+            android:textSize="22sp" />
 
         <TextView
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="10dp"
             android:layout_weight="1"
-            android:text="AI 转写 / 纪要 / 检索"
+            android:text="AI 纪要与检索"
             android:textColor="@color/text_primary"
-            android:textSize="17sp"
+            android:textSize="18sp"
             android:textStyle="bold" />
 
         <TextView
@@ -60,6 +58,7 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
         android:background="@drawable/bg_card"
         android:gravity="center_vertical"
         android:orientation="horizontal"
@@ -67,14 +66,15 @@
 
         <Button
             android:id="@+id/btnAiPrevDay"
-            android:layout_width="wrap_content"
+            android:layout_width="44dp"
             android:layout_height="36dp"
             android:background="@drawable/bg_btn_secondary"
-            android:minWidth="60dp"
-            android:text="◀ 前一天"
+            android:minWidth="0dp"
+            android:padding="0dp"
+            android:text="‹"
             android:textAllCaps="false"
             android:textColor="@color/text_primary"
-            android:textSize="12sp" />
+            android:textSize="20sp" />
 
         <Button
             android:id="@+id/btnAiPickDate"
@@ -84,25 +84,26 @@
             android:layout_marginRight="8dp"
             android:layout_weight="1"
             android:background="@drawable/bg_badge"
-            android:text="2026-12-26"
+            android:text="2026-12-27"
             android:textAllCaps="false"
             android:textColor="@color/accent_primary"
-            android:textSize="13sp"
+            android:textSize="14sp"
             android:textStyle="bold" />
 
         <Button
             android:id="@+id/btnAiNextDay"
-            android:layout_width="wrap_content"
+            android:layout_width="44dp"
             android:layout_height="36dp"
             android:background="@drawable/bg_btn_secondary"
-            android:minWidth="60dp"
-            android:text="后一天 ▶"
+            android:minWidth="0dp"
+            android:padding="0dp"
+            android:text="›"
             android:textAllCaps="false"
             android:textColor="@color/text_primary"
-            android:textSize="12sp" />
+            android:textSize="20sp" />
     </LinearLayout>
 
-    <!-- 4 个功能 Tab -->
+    <!-- 4 个分段 Tab -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -113,38 +114,38 @@
             android:id="@+id/tabProgress"
             android:layout_width="0dp"
             android:layout_height="36dp"
-            android:layout_marginEnd="4dp"
+            android:layout_marginEnd="6dp"
             android:layout_weight="1"
             android:background="@drawable/bg_btn_primary"
-            android:text="转写进度"
+            android:text="进度"
             android:textAllCaps="false"
             android:textColor="#FFFFFF"
-            android:textSize="12sp"
+            android:textSize="13sp"
             android:textStyle="bold" />
 
         <Button
             android:id="@+id/tabSummary"
             android:layout_width="0dp"
             android:layout_height="36dp"
-            android:layout_marginEnd="4dp"
+            android:layout_marginEnd="6dp"
             android:layout_weight="1"
             android:background="@drawable/bg_btn_secondary"
-            android:text="每日纪要"
+            android:text="纪要"
             android:textAllCaps="false"
             android:textColor="@color/text_primary"
-            android:textSize="12sp" />
+            android:textSize="13sp" />
 
         <Button
             android:id="@+id/tabSearch"
             android:layout_width="0dp"
             android:layout_height="36dp"
-            android:layout_marginEnd="4dp"
+            android:layout_marginEnd="6dp"
             android:layout_weight="1"
             android:background="@drawable/bg_btn_secondary"
-            android:text="明文检索"
+            android:text="检索"
             android:textAllCaps="false"
             android:textColor="@color/text_primary"
-            android:textSize="12sp" />
+            android:textSize="13sp" />
 
         <Button
             android:id="@+id/tabConfig"
@@ -152,17 +153,18 @@
             android:layout_height="36dp"
             android:layout_weight="1"
             android:background="@drawable/bg_btn_secondary"
-            android:text="接口开关"
+            android:text="配置"
             android:textAllCaps="false"
             android:textColor="@color/text_primary"
-            android:textSize="12sp" />
+            android:textSize="13sp" />
     </LinearLayout>
 
-    <!-- 状态提示条 -->
+    <!-- 状态提示 -->
     <TextView
         android:id="@+id/tvAiStatus"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginStart="2dp"
         android:layout_marginTop="6dp"
         android:ellipsize="end"
         android:singleLine="true"
@@ -170,7 +172,7 @@
         android:textColor="@color/text_muted"
         android:textSize="11sp" />
 
-    <!-- ========== TAB 0: 转写进度清单 ========== -->
+    <!-- ========== TAB 0: 转写进度 ========== -->
     <LinearLayout
         android:id="@+id/panelProgress"
         android:layout_width="match_parent"
@@ -194,7 +196,7 @@
             android:id="@+id/pbTranscribe"
             style="?android:attr/progressBarStyleHorizontal"
             android:layout_width="match_parent"
-            android:layout_height="10dp"
+            android:layout_height="8dp"
             android:layout_marginTop="6dp"
             android:max="100"
             android:progress="0" />
@@ -204,7 +206,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="点「✅ 已转」查看明文并可跳播原声；点「⏸ 待转 / ❌ 失败」可单段优先转写。"
+            android:text="点击已转切片查看明文与跳播；点击待转或失败可单段重转。"
             android:textColor="@color/text_muted"
             android:textSize="11sp" />
 
@@ -221,7 +223,7 @@
                 android:layout_marginEnd="6dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_btn_secondary"
-                android:text="刷新清单"
+                android:text="刷新"
                 android:textAllCaps="false"
                 android:textColor="@color/text_primary"
                 android:textSize="12sp" />
@@ -261,7 +263,7 @@
             android:dividerHeight="1dp" />
     </LinearLayout>
 
-    <!-- ========== TAB 1: 纪要阅读 ========== -->
+    <!-- ========== TAB 1: 每日纪要 ========== -->
     <LinearLayout
         android:id="@+id/panelSummary"
         android:layout_width="match_parent"
@@ -285,7 +287,7 @@
                 android:layout_marginEnd="6dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_badge"
-                android:text="总索引"
+                android:text="总览"
                 android:textAllCaps="false"
                 android:textColor="@color/accent_primary"
                 android:textSize="12sp"
@@ -298,7 +300,7 @@
                 android:layout_marginEnd="6dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_btn_secondary"
-                android:text="通话纪要"
+                android:text="通话"
                 android:textAllCaps="false"
                 android:textColor="@color/text_primary"
                 android:textSize="12sp" />
@@ -309,7 +311,7 @@
                 android:layout_height="34dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_btn_secondary"
-                android:text="24h环境"
+                android:text="环境"
                 android:textAllCaps="false"
                 android:textColor="@color/text_primary"
                 android:textSize="12sp" />
@@ -324,11 +326,11 @@
             <Button
                 android:id="@+id/btnFetchCloud"
                 android:layout_width="0dp"
-                android:layout_height="40dp"
+                android:layout_height="38dp"
                 android:layout_marginEnd="6dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_btn_secondary"
-                android:text="拉取云端纪要"
+                android:text="拉取云端"
                 android:textAllCaps="false"
                 android:textColor="@color/text_primary"
                 android:textSize="12sp" />
@@ -336,10 +338,10 @@
             <Button
                 android:id="@+id/btnRunAiDay"
                 android:layout_width="0dp"
-                android:layout_height="40dp"
+                android:layout_height="38dp"
                 android:layout_weight="1.3"
                 android:background="@drawable/bg_btn_primary"
-                android:text="生成纪要并同步云端"
+                android:text="生成并同步"
                 android:textAllCaps="false"
                 android:textColor="#FFFFFF"
                 android:textSize="12sp"
@@ -357,14 +359,14 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:lineSpacingExtra="4dp"
-                android:text="点击「拉取云端纪要」查看当日通话与 24h 环境纪要。"
+                android:text="点击「拉取云端」查看当日通话与环境纪要。"
                 android:textColor="@color/text_primary"
                 android:textIsSelectable="true"
                 android:textSize="13sp" />
         </ScrollView>
     </LinearLayout>
 
-    <!-- ========== TAB 2: 明文浏览 + 双模检索 ========== -->
+    <!-- ========== TAB 2: 检索与全部明文 ========== -->
     <LinearLayout
         android:id="@+id/panelSearch"
         android:layout_width="match_parent"
@@ -381,7 +383,7 @@
             android:layout_width="match_parent"
             android:layout_height="42dp"
             android:background="@drawable/bg_input"
-            android:hint="输入关键词或向 AI 提问（留空点「全部明文」看全文）"
+            android:hint="输入关键词或问题（留空可看全文）"
             android:inputType="text"
             android:paddingLeft="12dp"
             android:paddingRight="12dp"
@@ -415,7 +417,7 @@
                 android:layout_marginEnd="6dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_btn_secondary"
-                android:text="手工搜词"
+                android:text="搜词"
                 android:textAllCaps="false"
                 android:textColor="@color/text_primary"
                 android:textSize="12sp" />
@@ -426,7 +428,7 @@
                 android:layout_height="38dp"
                 android:layout_weight="1.1"
                 android:background="@drawable/bg_btn_primary"
-                android:text="AI 语义问答"
+                android:text="AI 问答"
                 android:textAllCaps="false"
                 android:textColor="#FFFFFF"
                 android:textSize="12sp"
@@ -443,7 +445,7 @@
             android:maxLines="8"
             android:padding="10dp"
             android:scrollbars="vertical"
-            android:text="点「全部明文」直接按时间查阅当日每句原话；点击任意行直接跳播 24h 时间轴原声。"
+            android:text="点击任意结果可直接跳播时间轴原声。"
             android:textColor="@color/text_secondary"
             android:textIsSelectable="true"
             android:textSize="12sp" />
@@ -458,7 +460,7 @@
             android:dividerHeight="1dp" />
     </LinearLayout>
 
-    <!-- ========== TAB 3: 独立接口配置与开关 ========== -->
+    <!-- ========== TAB 3: 接口配置 ========== -->
     <ScrollView
         android:id="@+id/panelConfig"
         android:layout_width="match_parent"
@@ -466,7 +468,7 @@
         android:layout_marginTop="6dp"
         android:layout_weight="1"
         android:background="@drawable/bg_card"
-        android:padding="12dp"
+        android:padding="14dp"
         android:visibility="gone">
 
         <LinearLayout
@@ -477,28 +479,25 @@
             <Switch
                 android:id="@+id/swAiEnabled"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:minHeight="40dp"
-                android:text="启用 AI 功能总开关（关闭时零耗电零请求）"
+                android:layout_height="44dp"
+                android:text="启用 AI 功能"
                 android:textColor="@color/text_primary"
-                android:textSize="13sp"
+                android:textSize="14sp"
                 android:textStyle="bold" />
 
             <Switch
                 android:id="@+id/swAsrAutoRun"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:minHeight="40dp"
-                android:text="录音上传完成后自动后台转文字（增量跑）"
+                android:layout_height="44dp"
+                android:text="上传后自动后台转文字"
                 android:textColor="@color/text_primary"
                 android:textSize="13sp" />
 
             <Switch
                 android:id="@+id/swAiAutoSync"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:minHeight="40dp"
-                android:text="转写/纪要自动校验并上传云端 WebDAV"
+                android:layout_height="44dp"
+                android:text="自动同步转写与纪要到云端"
                 android:textColor="@color/text_primary"
                 android:textSize="13sp" />
 
@@ -506,13 +505,13 @@
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
                 android:layout_marginTop="10dp"
-                android:layout_marginBottom="10dp"
+                android:layout_marginBottom="12dp"
                 android:background="@color/stroke_subtle" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="1. 独立转文字 API 接口 (ASR)"
+                android:text="转文字接口 (ASR)"
                 android:textColor="@color/text_primary"
                 android:textSize="14sp"
                 android:textStyle="bold" />
@@ -521,132 +520,10 @@
                 android:id="@+id/etAsrBase"
                 android:layout_width="match_parent"
                 android:layout_height="42dp"
-                android:layout_marginTop="6dp"
+                android:layout_marginTop="8dp"
                 android:background="@drawable/bg_input"
-                android:hint="ASR Base URL (例: https://api.siliconflow.cn/v1)"
+                android:hint="Base URL (例: https://api.siliconflow.cn/v1)"
                 android:inputType="textUri"
-                android:paddingLeft="10dp"
-                android:paddingRight="10dp"
-                android:singleLine="true"
-                android:textColor="@color/text_primary"
-                android:textColorHint="@color/text_muted"
-                android:textSize="12sp" />
-
-            <EditText
-                android:id="@+id/etAsrKey"
-                android:layout_width="match_parent"
-                android:layout_height="42dp"
-                android:layout_marginTop="6dp"
-                android:background="@drawable/bg_input"
-                android:hint="ASR API Key（Keystore AES-256-GCM 加密）"
-                android:inputType="textPassword"
-                android:paddingLeft="10dp"
-                android:paddingRight="10dp"
-                android:singleLine="true"
-                android:textColor="@color/text_primary"
-                android:textColorHint="@color/text_muted"
-                android:textSize="12sp" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:orientation="horizontal">
-
-                <Button
-                    android:id="@+id/btnFetchAsrModels"
-                    android:layout_width="0dp"
-                    android:layout_height="38dp"
-                    android:layout_marginEnd="6dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_badge"
-                    android:text="拉取环境 ASR 模型"
-                    android:textAllCaps="false"
-                    android:textColor="@color/accent_primary"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <Button
-                    android:id="@+id/btnFetchAsrCallModels"
-                    android:layout_width="0dp"
-                    android:layout_height="38dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_badge"
-                    android:text="拉取通话 ASR 模型"
-                    android:textAllCaps="false"
-                    android:textColor="@color/accent_primary"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
-            <EditText
-                android:id="@+id/etAsrModel"
-                android:layout_width="match_parent"
-                android:layout_height="42dp"
-                android:layout_marginTop="6dp"
-                android:background="@drawable/bg_input"
-                android:hint="24h 环境录音模型"
-                android:inputType="textNoSuggestions"
-                android:paddingLeft="10dp"
-                android:paddingRight="10dp"
-                android:singleLine="true"
-                android:textColor="@color/text_primary"
-                android:textColorHint="@color/text_muted"
-                android:textSize="12sp" />
-
-            <EditText
-                android:id="@+id/etAsrCallModel"
-                android:layout_width="match_parent"
-                android:layout_height="42dp"
-                android:layout_marginTop="6dp"
-                android:background="@drawable/bg_input"
-                android:hint="电话录音模型（推荐带说话人分离）"
-                android:inputType="textNoSuggestions"
-                android:paddingLeft="10dp"
-                android:paddingRight="10dp"
-                android:singleLine="true"
-                android:textColor="@color/text_primary"
-                android:textColorHint="@color/text_muted"
-                android:textSize="12sp" />
-
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:layout_marginTop="12dp"
-                android:layout_marginBottom="10dp"
-                android:background="@color/stroke_subtle" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="2. 独立大模型 API 接口 (LLM)"
-                android:textColor="@color/text_primary"
-                android:textSize="14sp"
-                android:textStyle="bold" />
-
-            <EditText
-                android:id="@+id/etLlmBase"
-                android:layout_width="match_parent"
-                android:layout_height="42dp"
-                android:layout_marginTop="6dp"
-                android:background="@drawable/bg_input"
-                android:hint="LLM Base URL (例: https://moyuu.cc/v1)"
-                android:inputType="textUri"
-                android:paddingLeft="10dp"
-                android:paddingRight="10dp"
-                android:singleLine="true"
-                android:textColor="@color/text_primary"
-                android:textColorHint="@color/text_muted"
-                android:textSize="12sp" />
-
-            <EditText
-                android:id="@+id/etLlmKey"
-                android:layout_width="match_parent"
-                android:layout_height="42dp"
-                android:layout_marginTop="6dp"
-                android:background="@drawable/bg_input"
-                android:hint="LLM API Key（Keystore AES-256-GCM 加密）"
-                android:inputType="textPassword"
                 android:paddingLeft="10dp"
                 android:paddingRight="10dp"
                 android:singleLine="true"
@@ -661,13 +538,171 @@
                 android:orientation="horizontal">
 
                 <EditText
+                    android:id="@+id/etAsrKey"
+                    android:layout_width="0dp"
+                    android:layout_height="42dp"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_input"
+                    android:hint="ASR API Key（加密保存）"
+                    android:inputType="textPassword"
+                    android:paddingLeft="10dp"
+                    android:paddingRight="10dp"
+                    android:singleLine="true"
+                    android:textColor="@color/text_primary"
+                    android:textColorHint="@color/text_muted"
+                    android:textSize="12sp" />
+
+                <Button
+                    android:id="@+id/btnToggleAsrKey"
+                    android:layout_width="56dp"
+                    android:layout_height="42dp"
+                    android:background="@drawable/bg_btn_secondary"
+                    android:text="显示"
+                    android:textAllCaps="false"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btnFetchAsrModels"
+                    android:layout_width="0dp"
+                    android:layout_height="38dp"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_badge"
+                    android:text="选择环境模型"
+                    android:textAllCaps="false"
+                    android:textColor="@color/accent_primary"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btnFetchAsrCallModels"
+                    android:layout_width="0dp"
+                    android:layout_height="38dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_badge"
+                    android:text="选择通话模型"
+                    android:textAllCaps="false"
+                    android:textColor="@color/accent_primary"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <EditText
+                android:id="@+id/etAsrModel"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/bg_input"
+                android:hint="环境录音模型 ID"
+                android:inputType="textNoSuggestions"
+                android:paddingLeft="10dp"
+                android:paddingRight="10dp"
+                android:singleLine="true"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_muted"
+                android:textSize="12sp" />
+
+            <EditText
+                android:id="@+id/etAsrCallModel"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/bg_input"
+                android:hint="通话录音模型 ID（留空则共用环境模型）"
+                android:inputType="textNoSuggestions"
+                android:paddingLeft="10dp"
+                android:paddingRight="10dp"
+                android:singleLine="true"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_muted"
+                android:textSize="12sp" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="14dp"
+                android:layout_marginBottom="12dp"
+                android:background="@color/stroke_subtle" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="大模型接口 (LLM)"
+                android:textColor="@color/text_primary"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <EditText
+                android:id="@+id/etLlmBase"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_input"
+                android:hint="Base URL (例: https://api.openai.com/v1)"
+                android:inputType="textUri"
+                android:paddingLeft="10dp"
+                android:paddingRight="10dp"
+                android:singleLine="true"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_muted"
+                android:textSize="12sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
+
+                <EditText
+                    android:id="@+id/etLlmKey"
+                    android:layout_width="0dp"
+                    android:layout_height="42dp"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_input"
+                    android:hint="LLM API Key（加密保存）"
+                    android:inputType="textPassword"
+                    android:paddingLeft="10dp"
+                    android:paddingRight="10dp"
+                    android:singleLine="true"
+                    android:textColor="@color/text_primary"
+                    android:textColorHint="@color/text_muted"
+                    android:textSize="12sp" />
+
+                <Button
+                    android:id="@+id/btnToggleLlmKey"
+                    android:layout_width="56dp"
+                    android:layout_height="42dp"
+                    android:background="@drawable/bg_btn_secondary"
+                    android:text="显示"
+                    android:textAllCaps="false"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
+
+                <EditText
                     android:id="@+id/etLlmModel"
                     android:layout_width="0dp"
                     android:layout_height="42dp"
                     android:layout_marginEnd="6dp"
                     android:layout_weight="1.5"
                     android:background="@drawable/bg_input"
-                    android:hint="LLM 模型 ID"
+                    android:hint="模型 ID"
                     android:inputType="textNoSuggestions"
                     android:paddingLeft="10dp"
                     android:paddingRight="10dp"
@@ -682,7 +717,7 @@
                     android:layout_height="42dp"
                     android:layout_weight="1"
                     android:background="@drawable/bg_badge"
-                    android:text="拉取 LLM 模型"
+                    android:text="拉取模型"
                     android:textAllCaps="false"
                     android:textColor="@color/accent_primary"
                     android:textSize="12sp"
@@ -692,7 +727,7 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="14dp"
                 android:orientation="horizontal">
 
                 <Button
@@ -702,7 +737,7 @@
                     android:layout_marginEnd="8dp"
                     android:layout_weight="1"
                     android:background="@drawable/bg_btn_primary"
-                    android:text="保存 AI 配置"
+                    android:text="保存配置"
                     android:textAllCaps="false"
                     android:textColor="#FFFFFF"
                     android:textSize="13sp"
@@ -714,7 +749,7 @@
                     android:layout_height="42dp"
                     android:layout_weight="1"
                     android:background="@drawable/bg_btn_secondary"
-                    android:text="测试大模型连通"
+                    android:text="测试连通"
                     android:textAllCaps="false"
                     android:textColor="@color/text_primary"
                     android:textSize="13sp" />

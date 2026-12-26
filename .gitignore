@@ -8,3 +8,4 @@ app/build/
 *.jks
 *.apk
 .DS_Store
+HANDOFF.md

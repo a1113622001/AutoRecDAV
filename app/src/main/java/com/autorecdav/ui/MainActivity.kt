@@ -6,6 +6,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Typeface
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
@@ -15,10 +16,13 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.StatFs
 import android.provider.Settings
+import android.text.InputType
 import android.text.method.ScrollingMovementMethod
+import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.Switch
@@ -44,21 +48,44 @@ class MainActivity : Activity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ioExecutor = Executors.newSingleThreadExecutor()
 
+    private var activeTab = TAB_HOME
+    private var showDavPwd = false
+
+    private lateinit var tvHeaderTitle: TextView
     private lateinit var tvBadge: TextView
+    private lateinit var tvChunkMeta: TextView
     private lateinit var tvTimer: TextView
+    private lateinit var tvChunkTarget: TextView
     private lateinit var tvQueue: TextView
+    private lateinit var tvFreeSpace: TextView
+    private lateinit var tvSessionDuration: TextView
+    private lateinit var tvTotalDuration: TextView
     private lateinit var tvStats: TextView
     private lateinit var tvCurrentFile: TextView
+    private lateinit var tvHomeAiBadge: TextView
+    private lateinit var tvSettingsAiBadge: TextView
     private lateinit var tvKeepAliveStatus: TextView
+    private lateinit var tvKeepAliveBanner: TextView
     private lateinit var tvCallRecStatus: TextView
     private lateinit var tvLog: TextView
 
+    private lateinit var cardKeepAliveAlert: LinearLayout
+    private lateinit var panelHome: ScrollView
+    private lateinit var panelLogs: LinearLayout
+    private lateinit var panelSettings: ScrollView
+
+    private lateinit var navHome: TextView
+    private lateinit var navLogs: TextView
+    private lateinit var navSettings: TextView
+
     private lateinit var btnToggleRecord: Button
     private lateinit var btnSyncNow: Button
-    private lateinit var btnOpenPlayback: Button
-    private lateinit var btnOpenAi: Button
+    private lateinit var btnOpenPlayback: View
+    private lateinit var btnOpenAi: View
+    private lateinit var rowAiConfig: View
     private lateinit var btnSaveConfig: Button
     private lateinit var btnTestConnection: Button
+    private lateinit var btnToggleDavPwd: Button
     private lateinit var btnPickCallRecDir: Button
     private lateinit var btnBattery: Button
     private lateinit var btnAppSettings: Button
@@ -111,7 +138,9 @@ class MainActivity : Activity() {
         loadConfigIntoUi()
         bindActions()
 
+        switchTab(TAB_HOME)
         renderLogs()
+        renderAiBadges()
         renderSnapshot(RecordingService.latestSnapshot)
         renderKeepAliveStatus()
 
@@ -124,6 +153,8 @@ class MainActivity : Activity() {
         super.onResume()
         RecordingService.addSnapshotListener(snapshotListener)
         AppLogger.addListener(logListener)
+        renderAiBadges()
+        renderKeepAliveStatus()
         mainHandler.post(uiTicker)
     }
 
@@ -140,22 +171,42 @@ class MainActivity : Activity() {
     }
 
     private fun bindViews() {
+        tvHeaderTitle = findViewById(R.id.tvHeaderTitle)
         tvBadge = findViewById(R.id.tvBadge)
+        tvChunkMeta = findViewById(R.id.tvChunkMeta)
         tvTimer = findViewById(R.id.tvTimer)
+        tvChunkTarget = findViewById(R.id.tvChunkTarget)
         tvQueue = findViewById(R.id.tvQueue)
+        tvFreeSpace = findViewById(R.id.tvFreeSpace)
+        tvSessionDuration = findViewById(R.id.tvSessionDuration)
+        tvTotalDuration = findViewById(R.id.tvTotalDuration)
         tvStats = findViewById(R.id.tvStats)
         tvCurrentFile = findViewById(R.id.tvCurrentFile)
+        tvHomeAiBadge = findViewById(R.id.tvHomeAiBadge)
+        tvSettingsAiBadge = findViewById(R.id.tvSettingsAiBadge)
         tvKeepAliveStatus = findViewById(R.id.tvKeepAliveStatus)
+        tvKeepAliveBanner = findViewById(R.id.tvKeepAliveBanner)
         tvCallRecStatus = findViewById(R.id.tvCallRecStatus)
         tvLog = findViewById(R.id.tvLog)
         tvLog.movementMethod = ScrollingMovementMethod()
+
+        cardKeepAliveAlert = findViewById(R.id.cardKeepAliveAlert)
+        panelHome = findViewById(R.id.panelHome)
+        panelLogs = findViewById(R.id.panelLogs)
+        panelSettings = findViewById(R.id.panelSettings)
+
+        navHome = findViewById(R.id.navHome)
+        navLogs = findViewById(R.id.navLogs)
+        navSettings = findViewById(R.id.navSettings)
 
         btnToggleRecord = findViewById(R.id.btnToggleRecord)
         btnSyncNow = findViewById(R.id.btnSyncNow)
         btnOpenPlayback = findViewById(R.id.btnOpenPlayback)
         btnOpenAi = findViewById(R.id.btnOpenAi)
+        rowAiConfig = findViewById(R.id.rowAiConfig)
         btnSaveConfig = findViewById(R.id.btnSaveConfig)
         btnTestConnection = findViewById(R.id.btnTestConnection)
+        btnToggleDavPwd = findViewById(R.id.btnToggleDavPwd)
         btnPickCallRecDir = findViewById(R.id.btnPickCallRecDir)
         btnBattery = findViewById(R.id.btnBattery)
         btnAppSettings = findViewById(R.id.btnAppSettings)
@@ -182,7 +233,13 @@ class MainActivity : Activity() {
         val profileLabels = profileOptions.map { it.label }
         spProfile.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, profileLabels)
 
-        val chunkLabels = chunkOptions.map { "$it 分钟 / 片" + if (it == 1) " (测试推荐)" else if (it == 30) " (默认)" else "" }
+        val chunkLabels = chunkOptions.map {
+            "$it 分钟 / 片" + when (it) {
+                1 -> " (测试)"
+                30 -> " (默认)"
+                else -> ""
+            }
+        }
         spChunk.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, chunkLabels)
     }
 
@@ -213,7 +270,7 @@ class MainActivity : Activity() {
         val old = prefs.loadConfig()
         val profile = profileOptions.getOrElse(spProfile.selectedItemPosition) { AudioProfile.AAC_64_MONO }
         val chunkMin = chunkOptions.getOrElse(spChunk.selectedItemPosition) { 30 }
-        return AppConfig(
+        return old.withMainUiSettings(
             webDavUrl = etUrl.text.toString().trim(),
             username = etUser.text.toString().trim(),
             password = etPassword.text.toString(),
@@ -226,12 +283,52 @@ class MainActivity : Activity() {
             autoResumeAfterInterrupt = swAutoResume.isChecked,
             autoStartOnBoot = swAutoBoot.isChecked,
             captureInternalAudio = swCaptureInternal.isChecked,
-            callRecTreeUri = old.callRecTreeUri,
             deleteOriginalCallRec = swDeleteOrigCall.isChecked
         )
     }
 
+    private fun switchTab(tab: Int) {
+        activeTab = tab
+        panelHome.visibility = if (tab == TAB_HOME) View.VISIBLE else View.GONE
+        panelLogs.visibility = if (tab == TAB_LOGS) View.VISIBLE else View.GONE
+        panelSettings.visibility = if (tab == TAB_SETTINGS) View.VISIBLE else View.GONE
+
+        tvHeaderTitle.text = when (tab) {
+            TAB_LOGS -> "运行日志"
+            TAB_SETTINGS -> "设置"
+            else -> "AutoRecDAV"
+        }
+
+        fun styleNav(tv: TextView, selected: Boolean) {
+            if (selected) {
+                tv.setBackgroundResource(R.drawable.bg_nav_active)
+                tv.setTextColor(getColor(R.color.accent_primary))
+                tv.setTypeface(null, Typeface.BOLD)
+            } else {
+                tv.background = null
+                tv.setTextColor(getColor(R.color.text_muted))
+                tv.setTypeface(null, Typeface.NORMAL)
+            }
+        }
+        styleNav(navHome, tab == TAB_HOME)
+        styleNav(navLogs, tab == TAB_LOGS)
+        styleNav(navSettings, tab == TAB_SETTINGS)
+    }
+
     private fun bindActions() {
+        navHome.setOnClickListener { switchTab(TAB_HOME) }
+        navLogs.setOnClickListener {
+            renderLogs()
+            switchTab(TAB_LOGS)
+        }
+        navSettings.setOnClickListener {
+            renderAiBadges()
+            renderKeepAliveStatus()
+            switchTab(TAB_SETTINGS)
+        }
+
+        cardKeepAliveAlert.setOnClickListener { switchTab(TAB_SETTINGS) }
+
         btnToggleRecord.setOnClickListener {
             saveConfigQuietly()
             if (RecordingService.latestSnapshot.isRunning) {
@@ -246,7 +343,8 @@ class MainActivity : Activity() {
             saveConfigQuietly()
             val cfg = prefs.loadConfig()
             if (!cfg.isWebDavConfigured) {
-                toast("请先填写并保存 WebDAV 服务器地址")
+                toast("请先在「设置」填写 WebDAV 地址")
+                switchTab(TAB_SETTINGS)
                 return@setOnClickListener
             }
             RecordingService.syncNow(this)
@@ -261,6 +359,26 @@ class MainActivity : Activity() {
         btnOpenAi.setOnClickListener {
             saveConfigQuietly()
             startActivity(Intent(this, AiAssistantActivity::class.java))
+        }
+
+        rowAiConfig.setOnClickListener {
+            saveConfigQuietly()
+            val intent = Intent(this, AiAssistantActivity::class.java).apply {
+                putExtra(AiAssistantActivity.EXTRA_INITIAL_TAB, 3)
+            }
+            startActivity(intent)
+        }
+
+        btnToggleDavPwd.setOnClickListener {
+            showDavPwd = !showDavPwd
+            val pos = etPassword.selectionStart
+            etPassword.inputType = if (showDavPwd) {
+                InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            } else {
+                InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            }
+            etPassword.setSelection(pos.coerceIn(0, etPassword.text.length))
+            btnToggleDavPwd.text = if (showDavPwd) "隐藏" else "显示"
         }
 
         btnSaveConfig.setOnClickListener {
@@ -295,7 +413,7 @@ class MainActivity : Activity() {
                 }
                 mainHandler.post {
                     btnTestConnection.isEnabled = true
-                    btnTestConnection.text = "闭环测试连接"
+                    btnTestConnection.text = "测试连接"
                     AppLogger.log("TEST", resultMsg)
                     AlertDialog.Builder(this)
                         .setTitle(if (resultMsg.startsWith("闭环自检通过")) "连接测试成功" else "连接测试失败")
@@ -367,7 +485,7 @@ class MainActivity : Activity() {
     private fun launchRecordingService() {
         try {
             RecordingService.start(this)
-            toast("全天候录音已启动")
+            toast("录音已启动")
         } catch (e: Exception) {
             val msg = "启动服务失败: ${e.message}"
             AppLogger.log("SYS", msg)
@@ -386,7 +504,7 @@ class MainActivity : Activity() {
                     launchRecordingService()
                 } else {
                     RecordingService.setPendingProjection(0, null)
-                    toast("未授权内音录制，已改为纯麦克风模式启动")
+                    toast("未授权内音录制，已改为纯麦克风模式")
                     launchRecordingService()
                 }
             }
@@ -399,7 +517,7 @@ class MainActivity : Activity() {
                     prefs.saveConfig(updated)
                     renderCallRecStatus(treeUri.toString())
                     AppLogger.log("CALL", "已永久关联系统通话录音目录: ${treeUri.lastPathSegment}")
-                    toast("已关联系统通话录音目录，后续自动同步上传")
+                    toast("已关联通话录音目录")
                 }
             }
         }
@@ -408,10 +526,20 @@ class MainActivity : Activity() {
     private fun renderCallRecStatus(uriStr: String) {
         tvCallRecStatus.text = if (uriStr.isNotBlank()) {
             val seg = runCatching { Uri.parse(uriStr).lastPathSegment }.getOrNull() ?: uriStr
-            "系统通话录音同步: 已授权 ✓ ($seg)"
+            "系统通话录音目录：已关联 ($seg)"
         } else {
-            "系统通话录音同步: 未关联目录（小米请选 MIUI/sound_recorder/call_rec）"
+            "系统通话录音目录：未关联（小米请选 MIUI/sound_recorder/call_rec）"
         }
+    }
+
+    private fun renderAiBadges() {
+        val enabled = prefs.loadAiEnabledFast()
+        val label = if (enabled) "已启用" else "已关闭"
+        val color = getColor(if (enabled) R.color.accent_success else R.color.text_muted)
+        tvHomeAiBadge.text = label
+        tvHomeAiBadge.setTextColor(color)
+        tvSettingsAiBadge.text = label
+        tvSettingsAiBadge.setTextColor(color)
     }
 
     override fun onRequestPermissionsResult(
@@ -432,6 +560,7 @@ class MainActivity : Activity() {
     }
 
     private fun renderSnapshot(snap: ServiceSnapshot) {
+        val cfg = prefs.loadConfig()
         val chunkMinutes = prefs.loadChunkMinutesFast()
         val stats = prefs.loadStats()
 
@@ -451,31 +580,63 @@ class MainActivity : Activity() {
             }
         )
 
+        val profileShort = cfg.profile.label.substringBefore(" (")
+        tvChunkMeta.text = "$profileShort · $chunkMinutes 分钟切片"
+
         val targetSec = if (snap.isRunning) snap.currentChunkTargetSec else chunkMinutes.toLong() * 60L
-        tvTimer.text = "${FormatUtils.formatDuration(snap.currentChunkElapsedSec)} / ${FormatUtils.formatDuration(targetSec)}"
+        val liveChunkElapsedSec = FormatUtils.computeLiveElapsedSec(
+            isRecordingNow = snap.isRecordingNow,
+            chunkStartMs = snap.currentChunkStartMs,
+            fallbackElapsedSec = snap.currentChunkElapsedSec
+        )
+        val liveSessionSec = FormatUtils.computeCumulativeRecordedSec(
+            completedSec = snap.sessionCompletedSec,
+            isRecordingNow = snap.isRecordingNow,
+            chunkStartMs = snap.currentChunkStartMs,
+            fallbackElapsedSec = snap.currentChunkElapsedSec
+        )
+        val liveTotalSec = FormatUtils.computeCumulativeRecordedSec(
+            completedSec = stats.totalRecordedSec,
+            isRecordingNow = snap.isRecordingNow,
+            chunkStartMs = snap.currentChunkStartMs,
+            fallbackElapsedSec = snap.currentChunkElapsedSec
+        )
+
+        tvTimer.text = FormatUtils.formatDuration(liveChunkElapsedSec)
+        tvChunkTarget.text = "/ ${FormatUtils.formatDuration(targetSec)}"
+
+        tvSessionDuration.text = FormatUtils.formatDuration(liveSessionSec)
+        tvSessionDuration.setTextColor(
+            if (snap.isRecordingNow) getColor(R.color.accent_success) else getColor(R.color.text_primary)
+        )
+        tvTotalDuration.text = if (liveTotalSec == 0L && stats.uploadedBytes > 0L) {
+            "00:00 (本版起)"
+        } else {
+            FormatUtils.formatDuration(liveTotalSec)
+        }
         tvQueue.text = "$qCount 片 · ${FormatUtils.formatBytes(qBytes)}"
+        tvFreeSpace.text = FormatUtils.formatBytes(freeBytes)
 
         val errLine = if (stats.lastError.isNotEmpty()) "\n最近错误: ${stats.lastError}" else ""
         tvStats.text =
-            "累计上传: ${stats.uploadedCount} 片 (${FormatUtils.formatBytes(stats.uploadedBytes)}) | 自动删除: ${stats.deletedCount} 片\n" +
-                "手机可用空间: ${FormatUtils.formatBytes(freeBytes)} | 上次同步: ${FormatUtils.formatTimestamp(stats.lastUploadTimeMs)}$errLine"
+            "已上传 ${stats.uploadedCount} 片 (${FormatUtils.formatBytes(stats.uploadedBytes)}) · 自动删除 ${stats.deletedCount} 片 · 上次同步 ${FormatUtils.formatTimestamp(stats.lastUploadTimeMs)}$errLine"
 
         tvCurrentFile.text = if (snap.currentChunkName.isNotEmpty()) {
-            "当前切片: ${snap.currentChunkName}"
+            snap.currentChunkName
         } else {
-            "当前切片: 未开始"
+            "未开始录音"
         }
 
         if (snap.isRunning) {
-            btnToggleRecord.text = "停止录音并封口"
-            btnToggleRecord.setBackgroundResource(R.drawable.bg_btn_danger)
+            btnToggleRecord.text = "停止录音"
+            btnToggleRecord.setBackgroundResource(R.drawable.bg_btn_pill_danger)
         } else {
-            btnToggleRecord.text = "开始全天候录音"
-            btnToggleRecord.setBackgroundResource(R.drawable.bg_btn_primary)
+            btnToggleRecord.text = "开始录音"
+            btnToggleRecord.setBackgroundResource(R.drawable.bg_btn_pill_primary)
         }
 
         btnSyncNow.isEnabled = !snap.isUploading
-        btnSyncNow.text = if (snap.isUploading) "同步中..." else "立即同步队列"
+        btnSyncNow.text = if (snap.isUploading) "同步中..." else "立即同步"
     }
 
     private fun renderKeepAliveStatus() {
@@ -483,7 +644,17 @@ class MainActivity : Activity() {
         val pm = getSystemService(POWER_SERVICE) as PowerManager
         val batOk = pm.isIgnoringBatteryOptimizations(packageName)
         tvKeepAliveStatus.text =
-            "麦克风权限: ${if (micOk) "已授予 ✓" else "未授予 ✗"}  |  忽略电池优化: ${if (batOk) "已开启 ✓" else "未开启 ⚠"}"
+            "麦克风权限: ${if (micOk) "已授予" else "未授予"}  ·  忽略电池优化: ${if (batOk) "已开启" else "未开启"}"
+
+        if (!micOk || !batOk) {
+            cardKeepAliveAlert.visibility = View.VISIBLE
+            tvKeepAliveBanner.text = when {
+                !micOk -> "未授予麦克风权限，无法开始录音"
+                else -> "建议开启忽略电池优化，避免后台中断"
+            }
+        } else {
+            cardKeepAliveAlert.visibility = View.GONE
+        }
     }
 
     private fun renderLogs() {
@@ -516,15 +687,23 @@ class MainActivity : Activity() {
     }
 
     private fun applySystemBarInsets() {
-        val scrollView = findViewById<ScrollView>(R.id.rootScrollView)
-        ViewCompat.setOnApplyWindowInsetsListener(scrollView) { v, insets ->
+        val root = findViewById<LinearLayout>(R.id.mainRoot)
+        val bottomNav = findViewById<LinearLayout>(R.id.bottomNav)
+        val baseNavBottom = bottomNav.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val bars = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             )
-            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            v.setPadding(bars.left, bars.top, bars.right, 0)
+            bottomNav.setPadding(
+                bottomNav.paddingLeft,
+                bottomNav.paddingTop,
+                bottomNav.paddingRight,
+                baseNavBottom + bars.bottom
+            )
             insets
         }
-        ViewCompat.requestApplyInsets(scrollView)
+        ViewCompat.requestApplyInsets(root)
     }
 
     private fun toast(msg: String) {
@@ -532,6 +711,10 @@ class MainActivity : Activity() {
     }
 
     companion object {
+        private const val TAB_HOME = 0
+        private const val TAB_LOGS = 1
+        private const val TAB_SETTINGS = 2
+
         private const val REQ_PERMISSIONS = 100
         private const val REQ_MEDIA_PROJECTION = 101
         private const val REQ_CALL_REC_TREE = 102

@@ -23,46 +23,46 @@ class SecurePrefs(context: Context) {
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    @Volatile
-    private var cachedConfig: AppConfig? = null
-
     fun loadConfig(): AppConfig {
         cachedConfig?.let { return it }
-        val rawPwd = prefs.getString(KEY_PASSWORD_ENC, "") ?: ""
-        val decodedPwd = if (rawPwd.isNotEmpty()) decrypt(rawPwd) else ""
-        val rawAsrKey = prefs.getString(KEY_ASR_KEY_ENC, "") ?: ""
-        val decodedAsrKey = if (rawAsrKey.isNotEmpty()) decrypt(rawAsrKey) else ""
-        val rawLlmKey = prefs.getString(KEY_LLM_KEY_ENC, "") ?: ""
-        val decodedLlmKey = if (rawLlmKey.isNotEmpty()) decrypt(rawLlmKey) else ""
-        val cfg = AppConfig(
-            webDavUrl = prefs.getString(KEY_URL, "") ?: "",
-            username = prefs.getString(KEY_USERNAME, "") ?: "",
-            password = decodedPwd,
-            remoteBaseDir = prefs.getString(KEY_REMOTE_DIR, "/phone-rec") ?: "/phone-rec",
-            profile = AudioProfile.fromId(prefs.getString(KEY_PROFILE, AudioProfile.AAC_64_MONO.id)),
-            chunkMinutes = prefs.getInt(KEY_CHUNK_MINUTES, 30).coerceIn(1, 120),
-            autoDeleteAfterUpload = prefs.getBoolean(KEY_AUTO_DELETE, true),
-            strictVerifySize = prefs.getBoolean(KEY_STRICT_VERIFY, true),
-            wifiOnly = prefs.getBoolean(KEY_WIFI_ONLY, false),
-            autoResumeAfterInterrupt = prefs.getBoolean(KEY_AUTO_RESUME, true),
-            autoStartOnBoot = prefs.getBoolean(KEY_AUTO_START_BOOT, false),
-            minFreeMbAlert = prefs.getInt(KEY_MIN_FREE_MB, 512).coerceAtLeast(100),
-            captureInternalAudio = prefs.getBoolean(KEY_CAPTURE_INTERNAL, false),
-            callRecTreeUri = prefs.getString(KEY_CALL_REC_TREE_URI, "") ?: "",
-            deleteOriginalCallRec = prefs.getBoolean(KEY_DELETE_ORIG_CALL, false),
-            aiEnabled = prefs.getBoolean(KEY_AI_ENABLED, false),
-            asrAutoRun = prefs.getBoolean(KEY_ASR_AUTO_RUN, false),
-            aiAutoSyncSummary = prefs.getBoolean(KEY_AI_AUTO_SYNC, true),
-            asrApiBase = prefs.getString(KEY_ASR_BASE, "https://api.siliconflow.cn/v1") ?: "https://api.siliconflow.cn/v1",
-            asrApiKey = decodedAsrKey,
-            asrModel = prefs.getString(KEY_ASR_MODEL, "FunAudioLLM/SenseVoiceSmall") ?: "FunAudioLLM/SenseVoiceSmall",
-            asrCallModel = prefs.getString(KEY_ASR_CALL_MODEL, "XingChenAGI/XingChenASR-Diarize-V3.0") ?: "XingChenAGI/XingChenASR-Diarize-V3.0",
-            llmApiBase = prefs.getString(KEY_LLM_BASE, "https://moyuu.cc/v1") ?: "https://moyuu.cc/v1",
-            llmApiKey = decodedLlmKey,
-            llmModel = prefs.getString(KEY_LLM_MODEL, "deepseek-v4.1-flash-1214") ?: "deepseek-v4.1-flash-1214"
-        )
-        cachedConfig = cfg
-        return cfg
+        synchronized(CONFIG_LOCK) {
+            cachedConfig?.let { return it }
+            val rawPwd = prefs.getString(KEY_PASSWORD_ENC, "") ?: ""
+            val decodedPwd = if (rawPwd.isNotEmpty()) decrypt(rawPwd) else ""
+            val rawAsrKey = prefs.getString(KEY_ASR_KEY_ENC, "") ?: ""
+            val decodedAsrKey = if (rawAsrKey.isNotEmpty()) decrypt(rawAsrKey) else ""
+            val rawLlmKey = prefs.getString(KEY_LLM_KEY_ENC, "") ?: ""
+            val decodedLlmKey = if (rawLlmKey.isNotEmpty()) decrypt(rawLlmKey) else ""
+            val cfg = AppConfig(
+                webDavUrl = prefs.getString(KEY_URL, "") ?: "",
+                username = prefs.getString(KEY_USERNAME, "") ?: "",
+                password = decodedPwd,
+                remoteBaseDir = prefs.getString(KEY_REMOTE_DIR, "/phone-rec") ?: "/phone-rec",
+                profile = AudioProfile.fromId(prefs.getString(KEY_PROFILE, AudioProfile.AAC_64_MONO.id)),
+                chunkMinutes = prefs.getInt(KEY_CHUNK_MINUTES, 30).coerceIn(1, 120),
+                autoDeleteAfterUpload = prefs.getBoolean(KEY_AUTO_DELETE, true),
+                strictVerifySize = prefs.getBoolean(KEY_STRICT_VERIFY, true),
+                wifiOnly = prefs.getBoolean(KEY_WIFI_ONLY, false),
+                autoResumeAfterInterrupt = prefs.getBoolean(KEY_AUTO_RESUME, true),
+                autoStartOnBoot = prefs.getBoolean(KEY_AUTO_START_BOOT, false),
+                minFreeMbAlert = prefs.getInt(KEY_MIN_FREE_MB, 512).coerceAtLeast(100),
+                captureInternalAudio = prefs.getBoolean(KEY_CAPTURE_INTERNAL, false),
+                callRecTreeUri = prefs.getString(KEY_CALL_REC_TREE_URI, "") ?: "",
+                deleteOriginalCallRec = prefs.getBoolean(KEY_DELETE_ORIG_CALL, false),
+                aiEnabled = prefs.getBoolean(KEY_AI_ENABLED, false),
+                asrAutoRun = prefs.getBoolean(KEY_ASR_AUTO_RUN, false),
+                aiAutoSyncSummary = prefs.getBoolean(KEY_AI_AUTO_SYNC, true),
+                asrApiBase = prefs.getString(KEY_ASR_BASE, "https://api.siliconflow.cn/v1") ?: "https://api.siliconflow.cn/v1",
+                asrApiKey = decodedAsrKey,
+                asrModel = prefs.getString(KEY_ASR_MODEL, "FunAudioLLM/SenseVoiceSmall") ?: "FunAudioLLM/SenseVoiceSmall",
+                asrCallModel = prefs.getString(KEY_ASR_CALL_MODEL, "XingChenAGI/XingChenASR-Diarize-V3.0") ?: "XingChenAGI/XingChenASR-Diarize-V3.0",
+                llmApiBase = prefs.getString(KEY_LLM_BASE, "") ?: "",
+                llmApiKey = decodedLlmKey,
+                llmModel = prefs.getString(KEY_LLM_MODEL, "") ?: ""
+            )
+            cachedConfig = cfg
+            return cfg
+        }
     }
 
     /** 轻量读取 AI 开关（不触发 Android Keystore 解密） */
@@ -79,50 +79,52 @@ class SecurePrefs(context: Context) {
     }
 
     fun saveConfig(config: AppConfig) {
-        val sanitized = config.copy(
-            webDavUrl = config.webDavUrl.trim(),
-            username = config.username.trim(),
-            remoteBaseDir = config.remoteBaseDir.trim().ifEmpty { "/phone-rec" },
-            chunkMinutes = config.chunkMinutes.coerceIn(1, 120),
-            minFreeMbAlert = config.minFreeMbAlert.coerceAtLeast(100),
-            callRecTreeUri = config.callRecTreeUri.trim(),
-            asrApiBase = config.asrApiBase.trim().trimEnd('/'),
-            asrModel = config.asrModel.trim(),
-            asrCallModel = config.asrCallModel.trim(),
-            llmApiBase = config.llmApiBase.trim().trimEnd('/'),
-            llmModel = config.llmModel.trim()
-        )
-        val encryptedPwd = if (sanitized.password.isNotEmpty()) encrypt(sanitized.password) else ""
-        val encryptedAsrKey = if (sanitized.asrApiKey.isNotEmpty()) encrypt(sanitized.asrApiKey) else ""
-        val encryptedLlmKey = if (sanitized.llmApiKey.isNotEmpty()) encrypt(sanitized.llmApiKey) else ""
-        prefs.edit()
-            .putString(KEY_URL, sanitized.webDavUrl)
-            .putString(KEY_USERNAME, sanitized.username)
-            .putString(KEY_PASSWORD_ENC, encryptedPwd)
-            .putString(KEY_REMOTE_DIR, sanitized.remoteBaseDir)
-            .putString(KEY_PROFILE, sanitized.profile.id)
-            .putInt(KEY_CHUNK_MINUTES, sanitized.chunkMinutes)
-            .putBoolean(KEY_AUTO_DELETE, sanitized.autoDeleteAfterUpload)
-            .putBoolean(KEY_STRICT_VERIFY, sanitized.strictVerifySize)
-            .putBoolean(KEY_WIFI_ONLY, sanitized.wifiOnly)
-            .putBoolean(KEY_AUTO_RESUME, sanitized.autoResumeAfterInterrupt)
-            .putBoolean(KEY_AUTO_START_BOOT, sanitized.autoStartOnBoot)
-            .putInt(KEY_MIN_FREE_MB, sanitized.minFreeMbAlert)
-            .putBoolean(KEY_CAPTURE_INTERNAL, sanitized.captureInternalAudio)
-            .putString(KEY_CALL_REC_TREE_URI, sanitized.callRecTreeUri)
-            .putBoolean(KEY_DELETE_ORIG_CALL, sanitized.deleteOriginalCallRec)
-            .putBoolean(KEY_AI_ENABLED, sanitized.aiEnabled)
-            .putBoolean(KEY_ASR_AUTO_RUN, sanitized.asrAutoRun)
-            .putBoolean(KEY_AI_AUTO_SYNC, sanitized.aiAutoSyncSummary)
-            .putString(KEY_ASR_BASE, sanitized.asrApiBase)
-            .putString(KEY_ASR_KEY_ENC, encryptedAsrKey)
-            .putString(KEY_ASR_MODEL, sanitized.asrModel)
-            .putString(KEY_ASR_CALL_MODEL, sanitized.asrCallModel)
-            .putString(KEY_LLM_BASE, sanitized.llmApiBase)
-            .putString(KEY_LLM_KEY_ENC, encryptedLlmKey)
-            .putString(KEY_LLM_MODEL, sanitized.llmModel)
-            .apply()
-        cachedConfig = sanitized
+        synchronized(CONFIG_LOCK) {
+            val sanitized = config.copy(
+                webDavUrl = config.webDavUrl.trim(),
+                username = config.username.trim(),
+                remoteBaseDir = config.remoteBaseDir.trim().ifEmpty { "/phone-rec" },
+                chunkMinutes = config.chunkMinutes.coerceIn(1, 120),
+                minFreeMbAlert = config.minFreeMbAlert.coerceAtLeast(100),
+                callRecTreeUri = config.callRecTreeUri.trim(),
+                asrApiBase = config.asrApiBase.trim().trimEnd('/'),
+                asrModel = config.asrModel.trim(),
+                asrCallModel = config.asrCallModel.trim(),
+                llmApiBase = config.llmApiBase.trim().trimEnd('/'),
+                llmModel = config.llmModel.trim()
+            )
+            val encryptedPwd = if (sanitized.password.isNotEmpty()) encrypt(sanitized.password) else ""
+            val encryptedAsrKey = if (sanitized.asrApiKey.isNotEmpty()) encrypt(sanitized.asrApiKey) else ""
+            val encryptedLlmKey = if (sanitized.llmApiKey.isNotEmpty()) encrypt(sanitized.llmApiKey) else ""
+            prefs.edit()
+                .putString(KEY_URL, sanitized.webDavUrl)
+                .putString(KEY_USERNAME, sanitized.username)
+                .putString(KEY_PASSWORD_ENC, encryptedPwd)
+                .putString(KEY_REMOTE_DIR, sanitized.remoteBaseDir)
+                .putString(KEY_PROFILE, sanitized.profile.id)
+                .putInt(KEY_CHUNK_MINUTES, sanitized.chunkMinutes)
+                .putBoolean(KEY_AUTO_DELETE, sanitized.autoDeleteAfterUpload)
+                .putBoolean(KEY_STRICT_VERIFY, sanitized.strictVerifySize)
+                .putBoolean(KEY_WIFI_ONLY, sanitized.wifiOnly)
+                .putBoolean(KEY_AUTO_RESUME, sanitized.autoResumeAfterInterrupt)
+                .putBoolean(KEY_AUTO_START_BOOT, sanitized.autoStartOnBoot)
+                .putInt(KEY_MIN_FREE_MB, sanitized.minFreeMbAlert)
+                .putBoolean(KEY_CAPTURE_INTERNAL, sanitized.captureInternalAudio)
+                .putString(KEY_CALL_REC_TREE_URI, sanitized.callRecTreeUri)
+                .putBoolean(KEY_DELETE_ORIG_CALL, sanitized.deleteOriginalCallRec)
+                .putBoolean(KEY_AI_ENABLED, sanitized.aiEnabled)
+                .putBoolean(KEY_ASR_AUTO_RUN, sanitized.asrAutoRun)
+                .putBoolean(KEY_AI_AUTO_SYNC, sanitized.aiAutoSyncSummary)
+                .putString(KEY_ASR_BASE, sanitized.asrApiBase)
+                .putString(KEY_ASR_KEY_ENC, encryptedAsrKey)
+                .putString(KEY_ASR_MODEL, sanitized.asrModel)
+                .putString(KEY_ASR_CALL_MODEL, sanitized.asrCallModel)
+                .putString(KEY_LLM_BASE, sanitized.llmApiBase)
+                .putString(KEY_LLM_KEY_ENC, encryptedLlmKey)
+                .putString(KEY_LLM_MODEL, sanitized.llmModel)
+                .apply()
+            cachedConfig = sanitized
+        }
     }
 
     fun loadImportedCallFingerprints(): Set<String> {
@@ -142,7 +144,8 @@ class SecurePrefs(context: Context) {
         uploadedBytes = prefs.getLong(KEY_STAT_UPLOADED_BYTES, 0L),
         deletedCount = prefs.getInt(KEY_STAT_DELETED_COUNT, 0),
         lastUploadTimeMs = prefs.getLong(KEY_STAT_LAST_UPLOAD_MS, 0L),
-        lastError = prefs.getString(KEY_STAT_LAST_ERROR, "") ?: ""
+        lastError = prefs.getString(KEY_STAT_LAST_ERROR, "") ?: "",
+        totalRecordedSec = prefs.getLong(KEY_STAT_TOTAL_RECORDED_SEC, 0L)
     )
 
     fun recordUploadSuccess(bytes: Long, deleted: Boolean) {
@@ -153,6 +156,15 @@ class SecurePrefs(context: Context) {
             .putInt(KEY_STAT_DELETED_COUNT, cur.deletedCount + if (deleted) 1 else 0)
             .putLong(KEY_STAT_LAST_UPLOAD_MS, System.currentTimeMillis())
             .putString(KEY_STAT_LAST_ERROR, "")
+            .apply()
+    }
+
+    fun recordRecordedDuration(seconds: Long) {
+        val delta = seconds.coerceAtLeast(0L)
+        if (delta == 0L) return
+        val cur = prefs.getLong(KEY_STAT_TOTAL_RECORDED_SEC, 0L)
+        prefs.edit()
+            .putLong(KEY_STAT_TOTAL_RECORDED_SEC, cur + delta)
             .apply()
     }
 
@@ -218,6 +230,11 @@ class SecurePrefs(context: Context) {
     }
 
     companion object {
+        private val CONFIG_LOCK = Any()
+
+        @Volatile
+        private var cachedConfig: AppConfig? = null
+
         private const val PREFS_NAME = "autorecdav_prefs"
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val KEY_ALIAS = "autorecdav_pwd_key"
@@ -255,5 +272,6 @@ class SecurePrefs(context: Context) {
         private const val KEY_STAT_DELETED_COUNT = "stat_deleted_count"
         private const val KEY_STAT_LAST_UPLOAD_MS = "stat_last_upload_ms"
         private const val KEY_STAT_LAST_ERROR = "stat_last_error"
+        private const val KEY_STAT_TOTAL_RECORDED_SEC = "stat_total_recorded_sec"
     }
 }

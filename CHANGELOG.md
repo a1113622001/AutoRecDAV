@@ -2,6 +2,18 @@
 
 All notable changes to **AutoRecDAV** are documented in this file.
 
+## [1.4.1] - 2026-12-27
+### Added
+- **Cumulative Recording Duration Tracking**: Added live **Session Recorded** (`sessionRecordedSec`) and persisted **Total Recorded** (`totalRecordedSec`) counters across `AppStats`, `ServiceSnapshot`, `SecurePrefs`, `RecordingService`, and the main dashboard (plus foreground notification summary). Uses timestamp-based live elapsed math (`FormatUtils.computeLiveElapsedSec` / `computeCumulativeRecordedSec`) with zero extra background wakeups and no double-counting across chunk rotations or call pauses.
+- **Standardized Clean UI & Bottom Navigation**: Redesigned `MainActivity` with a crisp 3-tab bottom bar (`录音` / `日志` / `设置`), hero recording card, 2×2 metrics grid, compact navigation rows for Playback & AI, conditional keep-alive alert banner, and unified grouped settings. Standardized `PlaybackActivity` and `AiAssistantActivity` headers, segmented tabs, and concise copy; added show/hide toggles for WebDAV password and ASR/LLM API keys.
+
+### Fixed
+- **AI API Key Save Wipe Bug**: Fixed two root causes where AI API keys and switches appeared lost after saving — (1) `MainActivity.readConfigFromUi()` now uses `AppConfig.withMainUiSettings(...)` (`copy`) instead of reconstructing a default `AppConfig`, and (2) `SecurePrefs.cachedConfig` is now a synchronized process-wide cache shared across `MainActivity`, `AiAssistantActivity`, and `RecordingService`.
+
+### Security / Privacy
+- Removed hardcoded third-party LLM endpoint/model defaults and sanitized personal sample strings in unit tests.
+- Added `HANDOFF.md` to `.gitignore`.
+
 ## [1.4.0] - 2026-12-26
 ### Added
 - **Live Transcription Progress Dashboard** (`AutoTranscribeManager` + Progress Tab): Visual progress bar (`Done / Total %`) and per-chunk list clearly distinguishing `Done`, `Running`, `Pending`, and `Failed`. Tap any done chunk to read its full plaintext transcript or jump to playback; tap any pending/failed chunk to transcribe it on demand.
