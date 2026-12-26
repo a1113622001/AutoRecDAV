@@ -2,6 +2,15 @@
 
 All notable changes to **AutoRecDAV** are documented in this file.
 
+## [1.3.0] - 2026-12-26
+### Added (Additive & Opt-In, Zero Impact on Existing Recording Flow)
+- **On-Device AI Summaries & Dual-Mode Search** (`AiAssistantActivity`, `com.autorecdav.ai.*`), disabled by default behind an independent toggle (`aiEnabled = false`):
+  - **Separated API Interfaces**: Independent `ASR` (`/audio/transcriptions`) and `LLM` (`/chat/completions`) endpoints, credentials encrypted with Android Keystore `AES-256-GCM`, and automatic secret redaction for `sk-`/`pk-`/`ghp-` tokens in logs.
+  - **Distinct Daily Summaries**: Separates **Call Summaries** (`summary_calls_YYYYMMDD.md`), **24h Ambient Summaries** (`summary_ambient_YYYYMMDD.md`, separating real conversations from background media), and **Daily Overview** (`summary_YYYYMMDD.md`), with optional verified WebDAV upload.
+  - **Dual-Mode Search with Timeline Jump**: Instant free local keyword search (`keywordSearch`) and LLM-powered Q&A (`aiSearch`) with timestamp citations; tapping any result jumps straight into `PlaybackActivity` at that exact second.
+  - **Full Cloud Interop**: Directly reads and displays `transcript_YYYYMMDD.json` and summary Markdown files already uploaded by external workers (`AutoRecDAV-AI`).
+- Added `AiPipelineTest` unit test suite (26 total tests passing).
+
 ## [1.2.2] - 2026-12-26
 ### Fixed / Polished
 - Added active-call state detection (`AudioManager.mode`: `MODE_RINGTONE` / `MODE_IN_CALL` / `MODE_IN_COMMUNICATION`) in `RecordingService.onWatchdogTick()` to cleanly finalize the current chunk and pause silently during phone/VoIP calls instead of repeatedly restarting every 20s and creating short silent fragments.

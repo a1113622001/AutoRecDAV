@@ -168,6 +168,46 @@ class WebDavClient(
         return res.code in 200..299 || res.code == 404
     }
 
+    /** 拉取远端文本文件（JSON/Markdown）；若不存在返回 null */
+    fun downloadText(remoteRelativePath: String): String? {
+        val url = buildUrl(remoteRelativePath, trailingSlash = false)
+        val req = requestBuilder(url).get().build()
+        httpClient.newCall(req).execute().use { response ->
+            if (response.code == 404) return null
+            if (!response.isSuccessful) {
+                throw IOException("WebDAV 下载文本失败 (HTTP ${response.code}): $remoteRelativePath")
+            }
+            return response.body?.string()
+        }
+    }
+
+    /** 流式下载远端音频到本地临时文件（自动跟随重定向） */
+    fun downloadFile(remoteRelativePath: String, targetFile: File) {
+        val url = buildUrl(remoteRelativePath, trailingSlash = false)
+        val req = requestBuilder(url).get().build()
+        httpClient.newCall(req).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw IOException("WebDAV 下载失败 (HTTP ${response.code}): $remoteRelativePath")
+            }
+            val body = response.body ?: throw IOException("WebDAV 响应体为空: $remoteRelativePath")
+            body.byteStream().use { input ->
+                targetFile.outputStream().use { output -> input.copyTo(output, 32 * 1024) }
+            }
+        }
+    }
+
+    /** 上传文本文件（UTF-8）并可选 HEAD 二次字节校验 */
+    fun uploadText(content: String, remoteRelativePath: String, contentType: String, verifySize: Boolean = true) {
+        val bytes = content.toByteArray(StandardCharsets.UTF_8)
+        uploadBytes(bytes, remoteRelativePath, contentType)
+        if (verifySize) {
+            val remoteSize = getRemoteFileSize(remoteRelativePath)
+            if (remoteSize != null && remoteSize != bytes.size.toLong()) {
+                throw IOException("WebDAV 文本校验不一致: 本地=${bytes.size}, 远端=$remoteSize")
+            }
+        }
+    }
+
     /**
      * 列出远端某日归档目录下的所有音频切片（PROPFIND Depth: 1）。
      * 若远端目录尚不存在（404），返回空列表而不报错。

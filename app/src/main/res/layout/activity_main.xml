@@ -192,6 +192,18 @@
                 android:textColor="@color/accent_primary"
                 android:textSize="13sp"
                 android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnOpenAi"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/bg_btn_secondary"
+                android:text="✨ AI 纪要与检索（通话 / 全天 · 独立开关）"
+                android:textAllCaps="false"
+                android:textColor="@color/text_primary"
+                android:textSize="12sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
         <!-- WebDAV 配置卡片 -->

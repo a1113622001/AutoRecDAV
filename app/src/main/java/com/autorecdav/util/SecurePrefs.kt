@@ -30,6 +30,10 @@ class SecurePrefs(context: Context) {
         cachedConfig?.let { return it }
         val rawPwd = prefs.getString(KEY_PASSWORD_ENC, "") ?: ""
         val decodedPwd = if (rawPwd.isNotEmpty()) decrypt(rawPwd) else ""
+        val rawAsrKey = prefs.getString(KEY_ASR_KEY_ENC, "") ?: ""
+        val decodedAsrKey = if (rawAsrKey.isNotEmpty()) decrypt(rawAsrKey) else ""
+        val rawLlmKey = prefs.getString(KEY_LLM_KEY_ENC, "") ?: ""
+        val decodedLlmKey = if (rawLlmKey.isNotEmpty()) decrypt(rawLlmKey) else ""
         val cfg = AppConfig(
             webDavUrl = prefs.getString(KEY_URL, "") ?: "",
             username = prefs.getString(KEY_USERNAME, "") ?: "",
@@ -45,11 +49,23 @@ class SecurePrefs(context: Context) {
             minFreeMbAlert = prefs.getInt(KEY_MIN_FREE_MB, 512).coerceAtLeast(100),
             captureInternalAudio = prefs.getBoolean(KEY_CAPTURE_INTERNAL, false),
             callRecTreeUri = prefs.getString(KEY_CALL_REC_TREE_URI, "") ?: "",
-            deleteOriginalCallRec = prefs.getBoolean(KEY_DELETE_ORIG_CALL, false)
+            deleteOriginalCallRec = prefs.getBoolean(KEY_DELETE_ORIG_CALL, false),
+            aiEnabled = prefs.getBoolean(KEY_AI_ENABLED, false),
+            aiAutoSyncSummary = prefs.getBoolean(KEY_AI_AUTO_SYNC, true),
+            asrApiBase = prefs.getString(KEY_ASR_BASE, "https://api.siliconflow.cn/v1") ?: "https://api.siliconflow.cn/v1",
+            asrApiKey = decodedAsrKey,
+            asrModel = prefs.getString(KEY_ASR_MODEL, "FunAudioLLM/SenseVoiceSmall") ?: "FunAudioLLM/SenseVoiceSmall",
+            asrCallModel = prefs.getString(KEY_ASR_CALL_MODEL, "XingChenAGI/XingChenASR-Diarize-V3.0") ?: "XingChenAGI/XingChenASR-Diarize-V3.0",
+            llmApiBase = prefs.getString(KEY_LLM_BASE, "https://moyuu.cc/v1") ?: "https://moyuu.cc/v1",
+            llmApiKey = decodedLlmKey,
+            llmModel = prefs.getString(KEY_LLM_MODEL, "deepseek-v4.1-flash-1214") ?: "deepseek-v4.1-flash-1214"
         )
         cachedConfig = cfg
         return cfg
     }
+
+    /** 轻量读取 AI 开关（不触发 Android Keystore 解密） */
+    fun loadAiEnabledFast(): Boolean = prefs.getBoolean(KEY_AI_ENABLED, false)
 
     /** 轻量读取切片时长（不触发 Android Keystore 解密） */
     fun loadChunkMinutesFast(): Int {
@@ -68,9 +84,16 @@ class SecurePrefs(context: Context) {
             remoteBaseDir = config.remoteBaseDir.trim().ifEmpty { "/phone-rec" },
             chunkMinutes = config.chunkMinutes.coerceIn(1, 120),
             minFreeMbAlert = config.minFreeMbAlert.coerceAtLeast(100),
-            callRecTreeUri = config.callRecTreeUri.trim()
+            callRecTreeUri = config.callRecTreeUri.trim(),
+            asrApiBase = config.asrApiBase.trim().trimEnd('/'),
+            asrModel = config.asrModel.trim(),
+            asrCallModel = config.asrCallModel.trim(),
+            llmApiBase = config.llmApiBase.trim().trimEnd('/'),
+            llmModel = config.llmModel.trim()
         )
         val encryptedPwd = if (sanitized.password.isNotEmpty()) encrypt(sanitized.password) else ""
+        val encryptedAsrKey = if (sanitized.asrApiKey.isNotEmpty()) encrypt(sanitized.asrApiKey) else ""
+        val encryptedLlmKey = if (sanitized.llmApiKey.isNotEmpty()) encrypt(sanitized.llmApiKey) else ""
         prefs.edit()
             .putString(KEY_URL, sanitized.webDavUrl)
             .putString(KEY_USERNAME, sanitized.username)
@@ -87,6 +110,15 @@ class SecurePrefs(context: Context) {
             .putBoolean(KEY_CAPTURE_INTERNAL, sanitized.captureInternalAudio)
             .putString(KEY_CALL_REC_TREE_URI, sanitized.callRecTreeUri)
             .putBoolean(KEY_DELETE_ORIG_CALL, sanitized.deleteOriginalCallRec)
+            .putBoolean(KEY_AI_ENABLED, sanitized.aiEnabled)
+            .putBoolean(KEY_AI_AUTO_SYNC, sanitized.aiAutoSyncSummary)
+            .putString(KEY_ASR_BASE, sanitized.asrApiBase)
+            .putString(KEY_ASR_KEY_ENC, encryptedAsrKey)
+            .putString(KEY_ASR_MODEL, sanitized.asrModel)
+            .putString(KEY_ASR_CALL_MODEL, sanitized.asrCallModel)
+            .putString(KEY_LLM_BASE, sanitized.llmApiBase)
+            .putString(KEY_LLM_KEY_ENC, encryptedLlmKey)
+            .putString(KEY_LLM_MODEL, sanitized.llmModel)
             .apply()
         cachedConfig = sanitized
     }
@@ -205,6 +237,15 @@ class SecurePrefs(context: Context) {
         private const val KEY_CALL_REC_TREE_URI = "call_rec_tree_uri"
         private const val KEY_DELETE_ORIG_CALL = "delete_orig_call_rec"
         private const val KEY_IMPORTED_CALL_FPS = "imported_call_fps"
+        private const val KEY_AI_ENABLED = "ai_enabled"
+        private const val KEY_AI_AUTO_SYNC = "ai_auto_sync_summary"
+        private const val KEY_ASR_BASE = "ai_asr_base"
+        private const val KEY_ASR_KEY_ENC = "ai_asr_key_enc"
+        private const val KEY_ASR_MODEL = "ai_asr_model"
+        private const val KEY_ASR_CALL_MODEL = "ai_asr_call_model"
+        private const val KEY_LLM_BASE = "ai_llm_base"
+        private const val KEY_LLM_KEY_ENC = "ai_llm_key_enc"
+        private const val KEY_LLM_MODEL = "ai_llm_model"
 
         private const val KEY_STAT_UPLOADED_COUNT = "stat_uploaded_count"
         private const val KEY_STAT_UPLOADED_BYTES = "stat_uploaded_bytes"

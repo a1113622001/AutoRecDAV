@@ -56,6 +56,7 @@ class MainActivity : Activity() {
     private lateinit var btnToggleRecord: Button
     private lateinit var btnSyncNow: Button
     private lateinit var btnOpenPlayback: Button
+    private lateinit var btnOpenAi: Button
     private lateinit var btnSaveConfig: Button
     private lateinit var btnTestConnection: Button
     private lateinit var btnPickCallRecDir: Button
@@ -152,6 +153,7 @@ class MainActivity : Activity() {
         btnToggleRecord = findViewById(R.id.btnToggleRecord)
         btnSyncNow = findViewById(R.id.btnSyncNow)
         btnOpenPlayback = findViewById(R.id.btnOpenPlayback)
+        btnOpenAi = findViewById(R.id.btnOpenAi)
         btnSaveConfig = findViewById(R.id.btnSaveConfig)
         btnTestConnection = findViewById(R.id.btnTestConnection)
         btnPickCallRecDir = findViewById(R.id.btnPickCallRecDir)
@@ -254,6 +256,11 @@ class MainActivity : Activity() {
         btnOpenPlayback.setOnClickListener {
             saveConfigQuietly()
             startActivity(Intent(this, PlaybackActivity::class.java))
+        }
+
+        btnOpenAi.setOnClickListener {
+            saveConfigQuietly()
+            startActivity(Intent(this, AiAssistantActivity::class.java))
         }
 
         btnSaveConfig.setOnClickListener {

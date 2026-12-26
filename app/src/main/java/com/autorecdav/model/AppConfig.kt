@@ -67,10 +67,26 @@ data class AppConfig(
     val minFreeMbAlert: Int = 512,
     val captureInternalAudio: Boolean = false,
     val callRecTreeUri: String = "",
-    val deleteOriginalCallRec: Boolean = false
+    val deleteOriginalCallRec: Boolean = false,
+    // === AI 纪要与双模检索（默认关闭，纯加法独立开关） ===
+    val aiEnabled: Boolean = false,
+    val aiAutoSyncSummary: Boolean = true,
+    val asrApiBase: String = "https://api.siliconflow.cn/v1",
+    val asrApiKey: String = "",
+    val asrModel: String = "FunAudioLLM/SenseVoiceSmall",
+    val asrCallModel: String = "XingChenAGI/XingChenASR-Diarize-V3.0",
+    val llmApiBase: String = "https://moyuu.cc/v1",
+    val llmApiKey: String = "",
+    val llmModel: String = "deepseek-v4.1-flash-1214"
 ) {
     val isWebDavConfigured: Boolean
         get() = webDavUrl.trim().isNotEmpty()
+
+    val isAsrConfigured: Boolean
+        get() = asrApiBase.trim().isNotEmpty() && asrModel.trim().isNotEmpty()
+
+    val isLlmConfigured: Boolean
+        get() = llmApiBase.trim().isNotEmpty() && llmModel.trim().isNotEmpty()
 }
 
 data class AppStats(

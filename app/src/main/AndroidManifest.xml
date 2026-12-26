@@ -42,6 +42,12 @@
             android:exported="false"
             android:label="录像回放" />
 
+        <activity
+            android:name=".ui.AiAssistantActivity"
+            android:exported="false"
+            android:label="AI 纪要与检索"
+            android:windowSoftInputMode="adjustResize" />
+
         <service
             android:name=".service.RecordingService"
             android:enabled="true"

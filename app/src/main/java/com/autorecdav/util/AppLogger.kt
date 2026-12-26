@@ -78,7 +78,8 @@ object AppLogger {
 
     internal fun redactSecrets(input: String): String {
         return input
-            .replace(Regex("(?i)(authorization\\s*[:=]\\s*basic\\s+)\\S+"), "$1***")
+            .replace(Regex("(?i)(authorization\\s*[:=]\\s*(?:basic|bearer)\\s+)\\S+"), "$1***")
             .replace(Regex("(?i)(password\\s*[:=]\\s*)\\S+"), "$1***")
+            .replace(Regex("\\b(?:sk|pk|ghp)-[A-Za-z0-9_]{12,}"), "***")
     }
 }

@@ -2,6 +2,7 @@ package com.autorecdav.ui
 
 import android.app.Activity
 import android.app.DatePickerDialog
+import android.content.Intent
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
@@ -60,6 +61,7 @@ class PlaybackActivity : Activity() {
     private val speedOptions = floatArrayOf(1.0f, 1.25f, 1.5f, 2.0f)
     private var speedIndex = 0
     private var isScrubbing = false
+    private var pendingSeekSecOfDay: Double? = null
 
     private lateinit var btnBack: Button
     private lateinit var btnRefresh: Button
@@ -136,6 +138,17 @@ class PlaybackActivity : Activity() {
         bindViews()
         setupPlayer()
         bindActions()
+
+        intent?.getStringExtra(EXTRA_INITIAL_DATE)?.let { dateStr ->
+            runCatching {
+                SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(dateStr)?.let { d ->
+                    selectedDay.time = d
+                }
+            }
+        }
+        if (intent?.hasExtra(EXTRA_SEEK_SEC) == true) {
+            pendingSeekSecOfDay = intent.getDoubleExtra(EXTRA_SEEK_SEC, -1.0).takeIf { it >= 0.0 }
+        }
 
         renderDateButton()
         loadDayRecordings()
@@ -249,6 +262,13 @@ class PlaybackActivity : Activity() {
 
     private fun bindActions() {
         btnBack.setOnClickListener { finish() }
+        findViewById<Button>(R.id.btnOpenAiFromPlayback).setOnClickListener {
+            val i = Intent(this, AiAssistantActivity::class.java).apply {
+                putExtra(AiAssistantActivity.EXTRA_INITIAL_DATE, SimpleDateFormat("yyyy-MM-dd", Locale.US).format(selectedDay.time))
+                putExtra(AiAssistantActivity.EXTRA_INITIAL_TAB, 1)
+            }
+            startActivity(i)
+        }
         btnRefresh.setOnClickListener { loadDayRecordings() }
 
         btnPrevDay.setOnClickListener {
@@ -421,11 +441,18 @@ class PlaybackActivity : Activity() {
                         val items = merged.map { MediaItem.fromUri(Uri.parse(it.uri)) }
                         p.setMediaItems(items)
                         p.prepare()
-                        activeIndex = 0
-                        timelineView.setSegments(merged, 0)
-                        timelineView.setCurrentTimeSec(merged.first().startSecOfDay, force = true)
-                        tvCursorTime.text = TimelinePlanner.formatSecOfDay(merged.first().startSecOfDay)
-                        lvSegments.setSelection(0)
+                        val targetJump = pendingSeekSecOfDay
+                        pendingSeekSecOfDay = null
+                        if (targetJump != null) {
+                            seekToSecOfDay(targetJump, autoPlay = true)
+                            timelineView.setVisibleWindowSeconds(DayTimelineView.WINDOW_1H)
+                        } else {
+                            activeIndex = 0
+                            timelineView.setSegments(merged, 0)
+                            timelineView.setCurrentTimeSec(merged.first().startSecOfDay, force = true)
+                            tvCursorTime.text = TimelinePlanner.formatSecOfDay(merged.first().startSecOfDay)
+                            lvSegments.setSelection(0)
+                        }
                     } else {
                         activeIndex = -1
                         timelineView.setSegments(emptyList(), -1)
@@ -527,5 +554,10 @@ class PlaybackActivity : Activity() {
             )
             return row
         }
+    }
+
+    companion object {
+        const val EXTRA_INITIAL_DATE = "extra_initial_date"
+        const val EXTRA_SEEK_SEC = "extra_seek_sec"
     }
 }
