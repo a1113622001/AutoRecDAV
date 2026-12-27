@@ -37,6 +37,7 @@ import com.autorecdav.model.ServiceSnapshot
 import com.autorecdav.service.RecordingService
 import com.autorecdav.util.AppLogger
 import com.autorecdav.util.FormatUtils
+import com.autorecdav.util.PrivacyScreenHelper
 import com.autorecdav.util.SecurePrefs
 import com.autorecdav.webdav.WebDavClient
 import java.io.File
@@ -106,6 +107,7 @@ class MainActivity : Activity() {
     private lateinit var swAutoBoot: Switch
     private lateinit var swCaptureInternal: Switch
     private lateinit var swDeleteOrigCall: Switch
+    private lateinit var swPrivacyScreen: Switch
 
     private val chunkOptions = listOf(1, 5, 15, 30, 60)
     private val profileOptions = AudioProfile.entries
@@ -131,6 +133,7 @@ class MainActivity : Activity() {
         AppLogger.init(this)
         prefs = SecurePrefs(this)
         setContentView(R.layout.activity_main)
+        PrivacyScreenHelper.apply(this, prefs.loadPrivacyScreenEnabledFast())
 
         applySystemBarInsets()
         bindViews()
@@ -151,6 +154,9 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        val privacyOn = prefs.loadPrivacyScreenEnabledFast()
+        PrivacyScreenHelper.apply(this, privacyOn)
+        PrivacyScreenHelper.clearBlur(this)
         RecordingService.addSnapshotListener(snapshotListener)
         AppLogger.addListener(logListener)
         renderAiBadges()
@@ -160,6 +166,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
+        PrivacyScreenHelper.applyBlurOnPause(this, prefs.loadPrivacyScreenEnabledFast())
         RecordingService.removeSnapshotListener(snapshotListener)
         AppLogger.removeListener(logListener)
         mainHandler.removeCallbacks(uiTicker)
@@ -227,6 +234,7 @@ class MainActivity : Activity() {
         swAutoBoot = findViewById(R.id.swAutoBoot)
         swCaptureInternal = findViewById(R.id.swCaptureInternal)
         swDeleteOrigCall = findViewById(R.id.swDeleteOrigCall)
+        swPrivacyScreen = findViewById(R.id.swPrivacyScreen)
     }
 
     private fun setupSpinners() {
@@ -263,6 +271,7 @@ class MainActivity : Activity() {
         swAutoBoot.isChecked = cfg.autoStartOnBoot
         swCaptureInternal.isChecked = cfg.captureInternalAudio
         swDeleteOrigCall.isChecked = cfg.deleteOriginalCallRec
+        swPrivacyScreen.isChecked = cfg.privacyScreenEnabled
         renderCallRecStatus(cfg.callRecTreeUri)
     }
 
@@ -283,7 +292,8 @@ class MainActivity : Activity() {
             autoResumeAfterInterrupt = swAutoResume.isChecked,
             autoStartOnBoot = swAutoBoot.isChecked,
             captureInternalAudio = swCaptureInternal.isChecked,
-            deleteOriginalCallRec = swDeleteOrigCall.isChecked
+            deleteOriginalCallRec = swDeleteOrigCall.isChecked,
+            privacyScreenEnabled = swPrivacyScreen.isChecked
         )
     }
 
@@ -447,6 +457,11 @@ class MainActivity : Activity() {
         // 切换策略开关立即生效并持久化
         listOf(swAutoDelete, swStrictVerify, swWifiOnly, swAutoResume, swAutoBoot, swCaptureInternal, swDeleteOrigCall).forEach { sw ->
             sw.setOnCheckedChangeListener { _, _ -> saveConfigQuietly() }
+        }
+        swPrivacyScreen.setOnCheckedChangeListener { _, isChecked ->
+            saveConfigQuietly()
+            PrivacyScreenHelper.apply(this, isChecked)
+            toast(if (isChecked) "已开启隐私屏" else "已关闭隐私屏")
         }
     }
 

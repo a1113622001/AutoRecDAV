@@ -11,7 +11,7 @@
 [![License](https://img.shields.io/badge/License-MIT-059669?style=flat-square)](LICENSE)
 [![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026%E2%80%9335)-3DDC84?style=flat-square&logo=android&logoColor=white)](https://github.com/a1113622001/AutoRecDAV/releases/latest)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0.21-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](app/build.gradle.kts)
-[![Tests](https://img.shields.io/badge/Unit%20Tests-32%2F32%20passed-059669?style=flat-square)](#本地构建与测试)
+[![Tests](https://img.shields.io/badge/Unit%20Tests-39%2F39%20passed-059669?style=flat-square)](#本地构建与测试)
 
 [下载最新 APK](https://github.com/a1113622001/AutoRecDAV/releases/latest) · [更新日志](CHANGELOG.md) · [问题反馈](https://github.com/a1113622001/AutoRecDAV/issues)
 
@@ -83,6 +83,7 @@ flowchart LR
   - **日志**：独立全高实时日志视图，密码 / `Authorization` / API Key 自动脱敏；
   - **设置**：标准分组卡片（WebDAV 存储、录音与上传、通话与内音、AI 服务、权限与保活），权限告警条仅在未授权时显示。
 - **凭证安全**：WebDAV 密码、ASR API Key、LLM API Key 全部使用 **Android Keystore `AES-256-GCM`** 加密保存；各密码框支持「显示 / 隐藏」切换，方便核对。
+- **隐私屏保护（默认开启）**：多任务管理界面默认模糊/隐藏页面内容（Android 13+ 防快照 + Android 12+ 切后台高斯模糊 + Android 8–12 `FLAG_SECURE`），可在 **「设置 → 安全与隐私」** 随时切换。
 - **纯开源标准协议栈**：WebDAV 基于 **OkHttp 4.12.0**（Apache-2.0），原生支持 `MKCOL`、`PUT`、`HEAD`、`PROPFIND`、`DELETE`、中文路径与 `302` 重定向下载。
 
 ---
@@ -134,7 +135,7 @@ flowchart LR
 ### 常用命令
 
 ```bash
-# 运行全部 JVM 单元测试（当前 32/32 通过）
+# 运行全部 JVM 单元测试（当前 39/39 通过）
 gradle testDebugUnitTest --no-daemon
 
 # 构建 Debug 与 Release APK
@@ -158,7 +159,7 @@ AutoRecDAV/
 │   ├── ui/            # MainActivity (3栏导航)、PlaybackActivity、DayTimelineView、AiAssistantActivity
 │   ├── util/          # SecurePrefs (Keystore AES-GCM)、FormatUtils、AppLogger (自动脱敏)
 │   └── webdav/        # OkHttp WebDAV 客户端与校验上传引擎
-├── app/src/test/      # 32 项 JVM 单元测试
+├── app/src/test/      # 39 项 JVM 单元测试
 ├── .github/workflows/ # GitHub Actions CI 构建流水线
 ├── CHANGELOG.md       # 完整版本演进记录
 └── install.bat        # Windows ADB 一键安装脚本

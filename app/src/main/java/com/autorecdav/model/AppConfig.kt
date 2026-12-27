@@ -68,6 +68,7 @@ data class AppConfig(
     val captureInternalAudio: Boolean = false,
     val callRecTreeUri: String = "",
     val deleteOriginalCallRec: Boolean = false,
+    val privacyScreenEnabled: Boolean = true,
     // === AI 纪要与双模检索（默认关闭，纯加法独立开关） ===
     val aiEnabled: Boolean = false,
     val asrAutoRun: Boolean = false,
@@ -103,7 +104,8 @@ data class AppConfig(
         autoResumeAfterInterrupt: Boolean,
         autoStartOnBoot: Boolean,
         captureInternalAudio: Boolean,
-        deleteOriginalCallRec: Boolean
+        deleteOriginalCallRec: Boolean,
+        privacyScreenEnabled: Boolean = this.privacyScreenEnabled
     ): AppConfig = copy(
         webDavUrl = webDavUrl,
         username = username,
@@ -117,7 +119,8 @@ data class AppConfig(
         autoResumeAfterInterrupt = autoResumeAfterInterrupt,
         autoStartOnBoot = autoStartOnBoot,
         captureInternalAudio = captureInternalAudio,
-        deleteOriginalCallRec = deleteOriginalCallRec
+        deleteOriginalCallRec = deleteOriginalCallRec,
+        privacyScreenEnabled = privacyScreenEnabled
     )
 }
 

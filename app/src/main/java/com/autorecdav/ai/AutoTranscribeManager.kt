@@ -1,11 +1,11 @@
 package com.autorecdav.ai
 
 import android.content.Context
-import com.autorecdav.model.AppConfig
 import com.autorecdav.playback.TimelinePlanner
 import com.autorecdav.util.AppLogger
 import com.autorecdav.util.SecurePrefs
 import com.autorecdav.webdav.WebDavClient
+import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
@@ -15,6 +15,7 @@ enum class ChunkTranscribeState {
     PENDING,
     RUNNING,
     DONE,
+    NO_SPEECH,
     FAILED
 }
 
@@ -38,18 +39,22 @@ data class TranscribeProgress(
 ) {
     val totalCount: Int get() = items.size
     val doneCount: Int get() = items.count { it.state == ChunkTranscribeState.DONE }
+    val noSpeechCount: Int get() = items.count { it.state == ChunkTranscribeState.NO_SPEECH }
     val failedCount: Int get() = items.count { it.state == ChunkTranscribeState.FAILED }
     val pendingCount: Int get() = items.count { it.state == ChunkTranscribeState.PENDING }
-    val percent: Int get() = if (totalCount == 0) 0 else ((doneCount * 100) / totalCount).coerceIn(0, 100)
+    val completedCount: Int get() = doneCount + noSpeechCount
+    val percent: Int get() = if (totalCount == 0) 0 else ((completedCount * 100) / totalCount).coerceIn(0, 100)
 }
 
 /**
  * 独立异步自动转文字管理器（纯加法，与 RecordingService 彻底解耦）：
- * - 按日扫描 WebDAV 切片与已有 transcript_YYYYMMDD.json，精准区分「已转写 / 转写中 / 待转写 / 失败」
- * - 逐片增量调用独立 ASR 接口，每完成 1 片立即保存本地并可选回写云端 JSON（断点续跑零浪费）
- * - 支持一键启动、随时取消与单切片优先重转
+ * - 按日合并本地与云端 transcript_YYYYMMDD.json（含 empty_files 无有效人声记录）
+ * - 持久化 failed_files.json 保留失败原因，避免刷新后退回待转写误导用户
+ * - 已判定无有效人声的切片标记为 NO_SPEECH，不再无限重复下载上传浪费流量（仍可手动点击强制重转）
  */
 object AutoTranscribeManager {
+    private const val FAILED_MAP_FILE = "failed_files.json"
+
     private val executor = Executors.newSingleThreadExecutor()
     private val runningFlag = AtomicBoolean(false)
     private val cancelRequested = AtomicBoolean(false)
@@ -88,6 +93,7 @@ object AutoTranscribeManager {
                 entry.fileName == runningFile -> ChunkTranscribeState.RUNNING
                 segs != null && segs.isNotEmpty() -> ChunkTranscribeState.DONE
                 err.isNotEmpty() -> ChunkTranscribeState.FAILED
+                entry.fileName in bundle.emptyFiles -> ChunkTranscribeState.NO_SPEECH
                 else -> ChunkTranscribeState.PENDING
             }
             ChunkTranscribeItem(
@@ -101,6 +107,65 @@ object AutoTranscribeManager {
                 error = err
             )
         }
+    }
+
+    private fun loadFailedMap(dir: File): MutableMap<String, String> {
+        val f = File(dir, FAILED_MAP_FILE)
+        if (!f.exists()) return mutableMapOf()
+        return runCatching {
+            val obj = JSONObject(f.readText())
+            val out = mutableMapOf<String, String>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = obj.optString(k, "")
+                if (v.isNotBlank()) out[k] = v
+            }
+            out
+        }.getOrDefault(mutableMapOf())
+    }
+
+    private fun saveFailedMap(dir: File, map: Map<String, String>) {
+        val f = File(dir, FAILED_MAP_FILE)
+        if (map.isEmpty()) {
+            runCatching { if (f.exists()) f.delete() }
+            return
+        }
+        val obj = JSONObject()
+        map.forEach { (k, v) -> obj.put(k, v) }
+        runCatching { f.writeText(obj.toString(2)) }
+    }
+
+    private fun loadMergedBundle(
+        dav: WebDavClient,
+        remoteDay: String,
+        localJsonFile: File,
+        compact: String,
+        dateStr: String
+    ): DayTranscriptBundle {
+        val localBundle = if (localJsonFile.exists()) {
+            runCatching { DayTranscriptBundle.fromJsonString(localJsonFile.readText(), dateStr) }.getOrNull()
+        } else {
+            null
+        }
+        val cloudJson = runCatching {
+            dav.downloadText(WebDavClient.joinPaths(remoteDay, "transcript_$compact.json"))
+        }.getOrNull()
+        val cloudBundle = if (!cloudJson.isNullOrBlank()) {
+            runCatching { DayTranscriptBundle.fromJsonString(cloudJson, dateStr) }.getOrNull()
+        } else {
+            null
+        }
+        val merged = when {
+            localBundle != null && cloudBundle != null -> localBundle.mergeWith(cloudBundle)
+            cloudBundle != null -> cloudBundle
+            localBundle != null -> localBundle
+            else -> DayTranscriptBundle(dateStr)
+        }
+        if (cloudBundle != null && merged != localBundle) {
+            runCatching { localJsonFile.writeText(merged.toJsonString()) }
+        }
+        return merged
     }
 
     fun refreshDayProgress(context: Context, dateStr: String) {
@@ -120,22 +185,14 @@ object AutoTranscribeManager {
                 val dir = File(appCtx.filesDir, "ai_cache/$dateStr").apply { mkdirs() }
                 val localJsonFile = File(dir, "transcript_$compact.json")
 
-                // 若本地无缓存则尝试拉取云端 transcript JSON
-                if (!localJsonFile.exists()) {
-                    val cloudJson = runCatching { dav.downloadText(WebDavClient.joinPaths(remoteDay, "transcript_$compact.json")) }.getOrNull()
-                    if (!cloudJson.isNullOrBlank()) {
-                        localJsonFile.writeText(cloudJson)
-                    }
-                }
-                val bundle = if (localJsonFile.exists()) {
-                    runCatching { DayTranscriptBundle.fromJsonString(localJsonFile.readText(), dateStr) }.getOrNull()
-                        ?: DayTranscriptBundle(dateStr)
-                } else {
-                    DayTranscriptBundle(dateStr)
-                }
-
-                val items = buildStatusList(remoteEntries, bundle)
-                val summary = "共 ${items.size} 片 · 已转 ${items.count { it.state == ChunkTranscribeState.DONE }} · 待转 ${items.count { it.state == ChunkTranscribeState.PENDING }}"
+                val bundle = loadMergedBundle(dav, remoteDay, localJsonFile, compact, dateStr)
+                val failedMap = loadFailedMap(dir)
+                val items = buildStatusList(remoteEntries, bundle, failedMap)
+                val done = items.count { it.state == ChunkTranscribeState.DONE }
+                val noSpeech = items.count { it.state == ChunkTranscribeState.NO_SPEECH }
+                val pending = items.count { it.state == ChunkTranscribeState.PENDING }
+                val failed = items.count { it.state == ChunkTranscribeState.FAILED }
+                val summary = "共 ${items.size} 片 · 已转 $done · 无声 $noSpeech · 待转 $pending" + if (failed > 0) " · 失败 $failed" else ""
                 publish(
                     TranscribeProgress(
                         dateStr = dateStr,
@@ -157,12 +214,13 @@ object AutoTranscribeManager {
         val appCtx = context.applicationContext
 
         executor.execute {
-            val failedMap = mutableMapOf<String, String>()
+            val dir = File(appCtx.filesDir, "ai_cache/$dateStr").apply { mkdirs() }
+            val failedMap = loadFailedMap(dir)
             var lastItems: List<ChunkTranscribeItem> = emptyList()
             try {
                 val cfg = SecurePrefs(appCtx).loadConfig()
                 if (!cfg.isWebDavConfigured) {
-                    throw IllegalStateException("请先在主页配置 WebDAV")
+                    throw IllegalStateException("请先在设置配置 WebDAV")
                 }
                 if (!cfg.isAsrConfigured) {
                     throw IllegalStateException("请先配置独立转文字 API (ASR)")
@@ -172,29 +230,19 @@ object AutoTranscribeManager {
                 val datePath = dateStr.replace('-', '/')
                 val compact = dateStr.replace("-", "")
                 val remoteDay = WebDavClient.joinPaths(cfg.remoteBaseDir, datePath)
-                val dir = File(appCtx.filesDir, "ai_cache/$dateStr").apply { mkdirs() }
                 val localJsonFile = File(dir, "transcript_$compact.json")
 
                 publish(TranscribeProgress(dateStr, true, "", "正在扫描云端切片与进度..."))
                 val remoteEntries = dav.listRecordingsInDir(remoteDay)
-                val cloudJson = runCatching { dav.downloadText(WebDavClient.joinPaths(remoteDay, "transcript_$compact.json")) }.getOrNull()
-                if (!cloudJson.isNullOrBlank() && !localJsonFile.exists()) {
-                    localJsonFile.writeText(cloudJson)
-                }
-
-                var bundle = if (localJsonFile.exists()) {
-                    runCatching { DayTranscriptBundle.fromJsonString(localJsonFile.readText(), dateStr) }.getOrNull()
-                        ?: DayTranscriptBundle(dateStr)
-                } else {
-                    DayTranscriptBundle(dateStr)
-                }
+                var bundle = loadMergedBundle(dav, remoteDay, localJsonFile, compact, dateStr)
 
                 val segsByFile = bundle.segments.groupBy { it.fileName }.toMutableMap()
+                val emptyFiles = bundle.emptyFiles.toMutableSet()
                 val targets = remoteEntries.filter { entry ->
                     if (onlySingleFile != null) {
                         entry.fileName == onlySingleFile
                     } else {
-                        segsByFile[entry.fileName].isNullOrEmpty()
+                        segsByFile[entry.fileName].isNullOrEmpty() && entry.fileName !in emptyFiles
                     }
                 }.sortedBy { it.fileName }
 
@@ -203,6 +251,7 @@ object AutoTranscribeManager {
 
                 val tmpDir = File(appCtx.cacheDir, "asr_auto_tmp").apply { mkdirs() }
                 var completedThisRun = 0
+                var noSpeechThisRun = 0
 
                 for (entry in targets) {
                     if (cancelRequested.get()) {
@@ -223,23 +272,38 @@ object AutoTranscribeManager {
                     val tmpAudio = File(tmpDir, entry.fileName)
                     try {
                         dav.downloadFile(entry.remoteRelativePath, tmpAudio)
+                        if (!tmpAudio.exists() || tmpAudio.length() == 0L) {
+                            throw IllegalStateException("下载音频为空")
+                        }
                         val startSec = TimelinePlanner.parseStartSecOfDay(entry.fileName) ?: 0.0
                         val isCall = entry.fileName.startsWith("call_")
                         val estDur = TimelinePlanner.estimateDurationSec(entry.sizeBytes, cfg.profile.bitRateBps)
                         val newSegs = asr.transcribeFile(tmpAudio, dateStr, startSec, isCall, estDur)
-                        segsByFile[entry.fileName] = newSegs
+
+                        if (newSegs.isEmpty()) {
+                            segsByFile.remove(entry.fileName)
+                            emptyFiles.add(entry.fileName)
+                            noSpeechThisRun++
+                            AppLogger.log("ASR", "已识别无有效人声: ${entry.fileName}")
+                        } else {
+                            segsByFile[entry.fileName] = newSegs
+                            emptyFiles.remove(entry.fileName)
+                            completedThisRun++
+                            AppLogger.log("ASR", "已完成转写: ${entry.fileName} (${newSegs.size} 条)")
+                        }
                         failedMap.remove(entry.fileName)
+                        saveFailedMap(dir, failedMap)
 
                         bundle = DayTranscriptBundle(
                             dateStr = dateStr,
                             asrModel = cfg.asrModel,
                             asrCallModel = cfg.asrCallModel,
                             llmModel = bundle.llmModel,
-                            segments = segsByFile.values.flatten().sortedBy { it.startSecOfDay }
+                            segments = segsByFile.values.flatten().sortedBy { it.startSecOfDay },
+                            emptyFiles = emptyFiles.toSortedSet()
                         )
                         val jsonStr = bundle.toJsonString()
                         localJsonFile.writeText(jsonStr)
-                        completedThisRun++
 
                         if (cfg.aiAutoSyncSummary) {
                             runCatching {
@@ -252,10 +316,10 @@ object AutoTranscribeManager {
                                 AppLogger.log("ASR", "同步 transcript JSON 失败: ${it.message}")
                             }
                         }
-                        AppLogger.log("ASR", "已完成转写: ${entry.fileName} (${newSegs.size} 条)")
                     } catch (e: Exception) {
                         val msg = e.message ?: e.javaClass.simpleName
                         failedMap[entry.fileName] = msg
+                        saveFailedMap(dir, failedMap)
                         AppLogger.log("ASR", "转写失败 ${entry.fileName}: $msg")
                         // 余额不足或认证失败时立即中止，避免无意义刷屏
                         if (msg.contains("401") || msg.contains("402")) {
@@ -269,10 +333,12 @@ object AutoTranscribeManager {
                 }
 
                 lastItems = buildStatusList(remoteEntries, bundle, failedMap)
+                val doneTotal = lastItems.count { it.state == ChunkTranscribeState.DONE }
+                val noSpeechTotal = lastItems.count { it.state == ChunkTranscribeState.NO_SPEECH }
                 val finalMsg = if (cancelRequested.get()) {
-                    "已停止（本次完成 $completedThisRun 片）"
+                    "已停止（本次有效 $completedThisRun · 无声 $noSpeechThisRun）"
                 } else {
-                    "本轮完成 $completedThisRun 片 · 已转 ${lastItems.count { it.state == ChunkTranscribeState.DONE }}/${lastItems.size}"
+                    "本轮完成：有效 $completedThisRun · 无声 $noSpeechThisRun | 合计已处理 ${doneTotal + noSpeechTotal}/${lastItems.size}"
                 }
                 publish(TranscribeProgress(dateStr, false, "", finalMsg, lastItems))
             } catch (e: Exception) {

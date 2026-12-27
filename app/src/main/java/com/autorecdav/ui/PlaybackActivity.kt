@@ -33,6 +33,7 @@ import com.autorecdav.playback.TimelinePlanner
 import com.autorecdav.playback.TimelineSegment
 import com.autorecdav.util.AppLogger
 import com.autorecdav.util.FormatUtils
+import com.autorecdav.util.PrivacyScreenHelper
 import com.autorecdav.util.SecurePrefs
 import com.autorecdav.webdav.WebDavClient
 import java.io.File
@@ -133,6 +134,7 @@ class PlaybackActivity : Activity() {
         super.onCreate(savedInstanceState)
         prefs = SecurePrefs(this)
         setContentView(R.layout.activity_playback)
+        PrivacyScreenHelper.apply(this, prefs.loadPrivacyScreenEnabledFast())
 
         applyInsets()
         bindViews()
@@ -156,11 +158,14 @@ class PlaybackActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        PrivacyScreenHelper.apply(this, prefs.loadPrivacyScreenEnabledFast())
+        PrivacyScreenHelper.clearBlur(this)
         mainHandler.post(progressTicker)
     }
 
     override fun onPause() {
         super.onPause()
+        PrivacyScreenHelper.applyBlurOnPause(this, prefs.loadPrivacyScreenEnabledFast())
         mainHandler.removeCallbacks(progressTicker)
         player?.pause()
     }

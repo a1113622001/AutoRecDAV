@@ -49,6 +49,7 @@ class SecurePrefs(context: Context) {
                 captureInternalAudio = prefs.getBoolean(KEY_CAPTURE_INTERNAL, false),
                 callRecTreeUri = prefs.getString(KEY_CALL_REC_TREE_URI, "") ?: "",
                 deleteOriginalCallRec = prefs.getBoolean(KEY_DELETE_ORIG_CALL, false),
+                privacyScreenEnabled = prefs.getBoolean(KEY_PRIVACY_SCREEN, true),
                 aiEnabled = prefs.getBoolean(KEY_AI_ENABLED, false),
                 asrAutoRun = prefs.getBoolean(KEY_ASR_AUTO_RUN, false),
                 aiAutoSyncSummary = prefs.getBoolean(KEY_AI_AUTO_SYNC, true),
@@ -64,6 +65,9 @@ class SecurePrefs(context: Context) {
             return cfg
         }
     }
+
+    /** 轻量读取隐私屏开关（不触发 Android Keystore 解密） */
+    fun loadPrivacyScreenEnabledFast(): Boolean = prefs.getBoolean(KEY_PRIVACY_SCREEN, true)
 
     /** 轻量读取 AI 开关（不触发 Android Keystore 解密） */
     fun loadAiEnabledFast(): Boolean = prefs.getBoolean(KEY_AI_ENABLED, false)
@@ -112,6 +116,7 @@ class SecurePrefs(context: Context) {
                 .putBoolean(KEY_CAPTURE_INTERNAL, sanitized.captureInternalAudio)
                 .putString(KEY_CALL_REC_TREE_URI, sanitized.callRecTreeUri)
                 .putBoolean(KEY_DELETE_ORIG_CALL, sanitized.deleteOriginalCallRec)
+                .putBoolean(KEY_PRIVACY_SCREEN, sanitized.privacyScreenEnabled)
                 .putBoolean(KEY_AI_ENABLED, sanitized.aiEnabled)
                 .putBoolean(KEY_ASR_AUTO_RUN, sanitized.asrAutoRun)
                 .putBoolean(KEY_AI_AUTO_SYNC, sanitized.aiAutoSyncSummary)
@@ -255,6 +260,7 @@ class SecurePrefs(context: Context) {
         private const val KEY_CAPTURE_INTERNAL = "capture_internal_audio"
         private const val KEY_CALL_REC_TREE_URI = "call_rec_tree_uri"
         private const val KEY_DELETE_ORIG_CALL = "delete_orig_call_rec"
+        private const val KEY_PRIVACY_SCREEN = "privacy_screen_enabled"
         private const val KEY_IMPORTED_CALL_FPS = "imported_call_fps"
         private const val KEY_AI_ENABLED = "ai_enabled"
         private const val KEY_ASR_AUTO_RUN = "ai_asr_auto_run"

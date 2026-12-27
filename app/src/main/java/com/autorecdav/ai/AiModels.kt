@@ -54,8 +54,34 @@ data class DayTranscriptBundle(
     val asrModel: String = "",
     val asrCallModel: String = "",
     val llmModel: String = "",
-    val segments: List<TranscriptSegment> = emptyList()
+    val segments: List<TranscriptSegment> = emptyList(),
+    val emptyFiles: Set<String> = emptySet()
 ) {
+    /**
+     * 合并本地与云端转写索引：保留双方已完成切片，已存在有效转写的切片自动移出 emptyFiles。
+     */
+    fun mergeWith(other: DayTranscriptBundle): DayTranscriptBundle {
+        val segsByFile = linkedMapOf<String, List<TranscriptSegment>>()
+        segments.groupBy { it.fileName }.forEach { (k, v) -> if (v.isNotEmpty()) segsByFile[k] = v }
+        other.segments.groupBy { it.fileName }.forEach { (k, v) ->
+            if (v.isNotEmpty()) {
+                val existing = segsByFile[k]
+                if (existing == null || v.sumOf { it.text.length } > existing.sumOf { it.text.length }) {
+                    segsByFile[k] = v
+                }
+            }
+        }
+        val mergedEmpty = (emptyFiles + other.emptyFiles) - segsByFile.keys
+        return DayTranscriptBundle(
+            dateStr = dateStr.ifBlank { other.dateStr },
+            asrModel = asrModel.ifBlank { other.asrModel },
+            asrCallModel = asrCallModel.ifBlank { other.asrCallModel },
+            llmModel = llmModel.ifBlank { other.llmModel },
+            segments = segsByFile.values.flatten().sortedBy { it.startSecOfDay },
+            emptyFiles = mergedEmpty.toSortedSet()
+        )
+    }
+
     fun toJsonString(): String {
         val root = JSONObject()
         val callCount = segments.count { it.isCall }
@@ -69,6 +95,11 @@ data class DayTranscriptBundle(
         val arr = JSONArray()
         segments.forEach { arr.put(it.toJson()) }
         root.put("segments", arr)
+        if (emptyFiles.isNotEmpty()) {
+            val emptyArr = JSONArray()
+            emptyFiles.sorted().forEach { emptyArr.put(it) }
+            root.put("empty_files", emptyArr)
+        }
         return root.toString(2)
     }
 
@@ -82,12 +113,22 @@ data class DayTranscriptBundle(
                 val obj = arr.optJSONObject(i) ?: continue
                 TranscriptSegment.fromJson(obj, date)?.let { list.add(it) }
             }
+            val emptyArr = root.optJSONArray("empty_files")
+            val emptySet = linkedSetOf<String>()
+            if (emptyArr != null) {
+                for (i in 0 until emptyArr.length()) {
+                    val fn = emptyArr.optString(i, "").trim()
+                    if (fn.isNotEmpty()) emptySet.add(fn)
+                }
+            }
+            val doneNames = list.map { it.fileName }.toSet()
             return DayTranscriptBundle(
                 dateStr = date,
                 asrModel = root.optString("asr_model", ""),
                 asrCallModel = root.optString("asr_call_model", ""),
                 llmModel = root.optString("llm_model", ""),
-                segments = list.sortedBy { it.startSecOfDay }
+                segments = list.sortedBy { it.startSecOfDay },
+                emptyFiles = (emptySet - doneNames).toSortedSet()
             )
         }
     }

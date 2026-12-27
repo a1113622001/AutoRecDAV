@@ -48,6 +48,19 @@ object AiTextFilter {
         }
         return true
     }
+
+    /**
+     * 逐句剥离纯语气词、底噪重复「嗯/啊/哦」与表情/假名幻觉，避免半小时长切片中少量有效人声被整体误杀。
+     */
+    fun extractMeaningfulSpeech(text: String): String {
+        val cleaned = clean(text)
+        if (cleaned.isEmpty()) return ""
+        if (isMeaningfulText(cleaned)) return cleaned
+        val clauses = cleaned.split(Regex("(?<=[。！？!?；;\\n])"))
+            .map { clean(it) }
+            .filter { it.isNotEmpty() && isMeaningfulText(it) }
+        return clauses.joinToString(" ").trim()
+    }
 }
 
 /** 共用 OpenAI 兼容 /v1/models 模型列表拉取工具 */
@@ -141,7 +154,7 @@ class AsrApiClient(
             .addFormDataPart(
                 "file",
                 audioFile.name,
-                audioFile.asRequestBody("application/octet-stream".toMediaType())
+                audioFile.asRequestBody(audioMimeType(audioFile.name).toMediaType())
             )
         if (!isCall) {
             formBuilder.addFormDataPart("language", "zh")
@@ -158,8 +171,8 @@ class AsrApiClient(
         for (attempt in 1..3) {
             try {
                 http.newCall(reqBuilder.build()).execute().use { resp ->
-                    if (resp.code == 429 && attempt < 3) {
-                        Thread.sleep(2_000L * attempt)
+                    if (resp.code in setOf(429, 500, 502, 503, 504) && attempt < 3) {
+                        Thread.sleep(2_500L * attempt)
                         return@use
                     }
                     val bodyStr = resp.body?.string().orEmpty()
@@ -171,7 +184,7 @@ class AsrApiClient(
             } catch (e: Exception) {
                 lastError = e
                 if (attempt < 3 && e.message?.contains("402") != true && e.message?.contains("401") != true) {
-                    Thread.sleep(2_000L * attempt)
+                    Thread.sleep(2_500L * attempt)
                 } else {
                     throw e
                 }
@@ -196,8 +209,9 @@ class AsrApiClient(
             val out = mutableListOf<TranscriptSegment>()
             for (i in 0 until segsArr.length()) {
                 val item = segsArr.optJSONObject(i) ?: continue
-                val txt = AiTextFilter.clean(item.optString("text", ""))
-                if (txt.isEmpty() || (!isCall && !AiTextFilter.isMeaningfulText(txt))) continue
+                val rawTxt = AiTextFilter.clean(item.optString("text", ""))
+                val txt = if (isCall) rawTxt else AiTextFilter.extractMeaningfulSpeech(rawTxt)
+                if (txt.isEmpty()) continue
                 val st = fileStartSec + item.optDouble("start", 0.0)
                 val ed = fileStartSec + item.optDouble("end", item.optDouble("start", 0.0) + 2.0)
                 val spkRaw = item.optString("speaker", "")
@@ -207,11 +221,15 @@ class AsrApiClient(
             return out
         }
 
-        val fullText = AiTextFilter.clean(obj.optString("text", ""))
-        if (fullText.isEmpty() || (!isCall && !AiTextFilter.isMeaningfulText(fullText))) {
+        val rawFullText = AiTextFilter.clean(obj.optString("text", ""))
+        val fullText = if (isCall) rawFullText else AiTextFilter.extractMeaningfulSpeech(rawFullText)
+        if (fullText.isEmpty()) {
             return emptyList()
         }
-        val dur = obj.optJSONObject("usage")?.optDouble("seconds", fallbackDurationSec) ?: fallbackDurationSec
+        val usageSec = obj.optJSONObject("usage")?.let { u ->
+            if (u.has("seconds") && !u.isNull("seconds")) u.optDouble("seconds", -1.0) else -1.0
+        } ?: -1.0
+        val dur = resolveDurationSec(usageSec, fallbackDurationSec)
         return listOf(
             TranscriptSegment(
                 dateStr = dateStr,
@@ -224,6 +242,28 @@ class AsrApiClient(
                 asrModel = model
             )
         )
+    }
+
+    companion object {
+        internal fun audioMimeType(fileName: String): String = when (fileName.substringAfterLast('.', "").lowercase()) {
+            "m4a", "mp4" -> "audio/mp4"
+            "mp3" -> "audio/mpeg"
+            "ogg", "opus" -> "audio/ogg"
+            "wav" -> "audio/wav"
+            "flac" -> "audio/flac"
+            else -> "application/octet-stream"
+        }
+
+        /**
+         * 部分兼容网关（如长切片走 SenseVoiceSmall）会误返回 usage.seconds=2，
+         * 当返回值明显小于音频估算时长时自动回退至估算时长，避免时间轴锚点失真。
+         */
+        internal fun resolveDurationSec(reportedSec: Double, fallbackDurationSec: Double): Double {
+            val fb = fallbackDurationSec.coerceAtLeast(1.0)
+            if (reportedSec <= 0.0 || reportedSec.isNaN()) return fb
+            if (fb >= 30.0 && reportedSec < fb * 0.2) return fb
+            return reportedSec.coerceAtLeast(1.0)
+        }
     }
 }
 
@@ -247,28 +287,30 @@ class LlmApiClient(
         }
         require(model.isNotBlank()) { "尚未配置大模型 ID" }
 
-        val messages = JSONArray()
-            .put(JSONObject().put("role", "system").put("content", systemPrompt))
-            .put(JSONObject().put("role", "user").put("content", userPrompt))
-
-        val payload = JSONObject()
-            .put("model", model.trim())
-            .put("temperature", 0.2)
-            .put("max_tokens", maxTokens)
-            .put("messages", messages)
-            .toString()
-
-        val reqBuilder = Request.Builder()
-            .url("$baseUrl/chat/completions")
-            .header("Content-Type", "application/json")
-            .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
-        if (apiKey.isNotBlank()) {
-            reqBuilder.header("Authorization", "Bearer ${apiKey.trim()}")
-        }
-
+        var curMaxTokens = maxTokens
         var lastError: Exception? = null
+        var retriedForLength = false
         for (attempt in 1..3) {
             try {
+                val messages = JSONArray()
+                    .put(JSONObject().put("role", "system").put("content", systemPrompt))
+                    .put(JSONObject().put("role", "user").put("content", userPrompt))
+
+                val payload = JSONObject()
+                    .put("model", model.trim())
+                    .put("temperature", 0.2)
+                    .put("max_tokens", curMaxTokens)
+                    .put("messages", messages)
+                    .toString()
+
+                val reqBuilder = Request.Builder()
+                    .url("$baseUrl/chat/completions")
+                    .header("Content-Type", "application/json")
+                    .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                if (apiKey.isNotBlank()) {
+                    reqBuilder.header("Authorization", "Bearer ${apiKey.trim()}")
+                }
+
                 http.newCall(reqBuilder.build()).execute().use { resp ->
                     val bodyStr = resp.body?.string().orEmpty()
                     if (resp.code in setOf(429, 500, 502, 503, 504) && attempt < 3) {
@@ -280,10 +322,25 @@ class LlmApiClient(
                     }
                     val root = JSONObject(bodyStr)
                     val choice = root.getJSONArray("choices").getJSONObject(0)
+                    val finishReason = choice.optString("finish_reason", "")
                     val msg = choice.getJSONObject("message")
-                    val content = if (msg.isNull("content")) "" else msg.optString("content", "")
-                    if (content.isNotBlank()) return content.trim()
-                    throw IOException("大模型返回空内容 (finish_reason=${choice.optString("finish_reason")})")
+                    val content = if (msg.isNull("content")) "" else msg.optString("content", "").trim()
+                    if (finishReason == "length" && !retriedForLength && curMaxTokens < 16_000) {
+                        retriedForLength = true
+                        curMaxTokens = 16_000
+                        return@use
+                    }
+                    if (finishReason == "length" && content.length < 400) {
+                        throw IOException("大模型输出被截断（思考 token 耗尽 max_tokens=$curMaxTokens），请重试或更换非思考模型")
+                    }
+                    if (content.isNotBlank()) {
+                        return if (finishReason == "length") {
+                            "$content\n\n> 提示：输出触及 max_tokens=$curMaxTokens 上限，内容可能被截断。"
+                        } else {
+                            content
+                        }
+                    }
+                    throw IOException("大模型返回空内容 (finish_reason=$finishReason)")
                 }
             } catch (e: Exception) {
                 lastError = e
@@ -305,7 +362,7 @@ class LlmApiClient(
 
 /** 独立纪要生成器：严格区分「电话通话纪要」与「24h 环境录音纪要」 */
 object AiSummaryBuilder {
-    private const val MAP_CHUNK_CHARS = 18_000
+    private const val MAP_CHUNK_CHARS = 12_000
 
     fun buildCallsSummary(llm: LlmApiClient, dateStr: String, callSegments: List<TranscriptSegment>): String {
         if (callSegments.isEmpty()) {
@@ -358,8 +415,8 @@ $text"""
                 onProgress("正在提炼环境录音第 ${idx + 1}/${parts.size} 段...")
                 llm.chat(
                     sys,
-                    "请提炼以下 $dateStr 第 ${idx + 1}/${parts.size} 段 24h 环境录音，拆成：A.疑似真人对话/事务（保留 `[HH:MM:SS]`）；B.背景媒体/视频主题（每主题1句）。\n\n$part",
-                    maxTokens = 4000
+                    "请精炼提炼以下 $dateStr 第 ${idx + 1}/${parts.size} 段 24h 环境录音（不要冗长推理，直接输出要点），拆成：A.疑似真人对话/事务（保留 `[HH:MM:SS]`）；B.背景媒体/视频主题（每主题1句）。\n\n$part",
+                    maxTokens = 6000
                 )
             }.joinToString("\n\n---\n\n")
         } else {
@@ -379,7 +436,7 @@ $text"""
 
 ---
 $digestInput"""
-        return llm.chat(sys, user, maxTokens = 8000)
+        return llm.chat(systemPrompt = sys, userPrompt = user, maxTokens = 16000)
     }
 
     fun buildOverview(

@@ -38,6 +38,7 @@ import com.autorecdav.ai.TranscribeProgress
 import com.autorecdav.playback.TimelinePlanner
 import com.autorecdav.util.AppLogger
 import com.autorecdav.util.FormatUtils
+import com.autorecdav.util.PrivacyScreenHelper
 import com.autorecdav.util.SecurePrefs
 import com.autorecdav.webdav.WebDavClient
 import java.io.File
@@ -136,6 +137,7 @@ class AiAssistantActivity : Activity() {
         AppLogger.init(this)
         prefs = SecurePrefs(this)
         setContentView(R.layout.activity_ai)
+        PrivacyScreenHelper.apply(this, prefs.loadPrivacyScreenEnabledFast())
 
         intent?.getStringExtra(EXTRA_INITIAL_DATE)?.let { dateStr ->
             runCatching {
@@ -165,12 +167,15 @@ class AiAssistantActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        PrivacyScreenHelper.apply(this, prefs.loadPrivacyScreenEnabledFast())
+        PrivacyScreenHelper.clearBlur(this)
         AutoTranscribeManager.addListener(progressListener)
         renderProgress(AutoTranscribeManager.latestProgress)
     }
 
     override fun onPause() {
         super.onPause()
+        PrivacyScreenHelper.applyBlurOnPause(this, prefs.loadPrivacyScreenEnabledFast())
         AutoTranscribeManager.removeListener(progressListener)
     }
 
@@ -341,8 +346,11 @@ class AiAssistantActivity : Activity() {
                     AlertDialog.Builder(this)
                         .setTitle(item.fileName)
                         .setMessage(
-                            if (item.error.isNotEmpty()) "上次失败: ${item.error}\n\n是否立即重试转写这一片？"
-                            else "此切片尚未转写，是否立即单独优先转写？"
+                            when {
+                                item.error.isNotEmpty() -> "上次失败: ${item.error}\n\n是否立即重试转写这一片？"
+                                item.state == ChunkTranscribeState.NO_SPEECH -> "该片已识别完成，但仅含静音或底噪语气词。\n\n是否强制重新转写？"
+                                else -> "此切片尚未转写，是否立即单独优先转写？"
+                            }
                         )
                         .setPositiveButton("立即转写") { _, _ ->
                             saveAiConfigFromUi()
@@ -581,7 +589,9 @@ class AiAssistantActivity : Activity() {
         progressItems = p.items
         progressAdapter.notifyDataSetChanged()
         pbTranscribe.progress = p.percent
-        tvProgressSummary.text = "已转写: ${p.doneCount} / ${p.totalCount} 片 (${p.percent}%)  ·  待转 ${p.pendingCount}  ·  失败 ${p.failedCount}"
+        tvProgressSummary.text =
+            "已处理: ${p.completedCount} / ${p.totalCount} 片 (${p.percent}%)  ·  有效 ${p.doneCount}  ·  无声 ${p.noSpeechCount}  ·  待转 ${p.pendingCount}" +
+                if (p.failedCount > 0) "  ·  失败 ${p.failedCount}" else ""
         btnStartBatchAsr.isEnabled = !p.isRunning
         btnStopBatchAsr.isEnabled = p.isRunning
         if (p.statusText.isNotEmpty()) {
@@ -885,6 +895,7 @@ class AiAssistantActivity : Activity() {
             val sub = row.findViewById<TextView>(android.R.id.text2)
             val badge = when (item.state) {
                 ChunkTranscribeState.DONE -> "✅ 已转"
+                ChunkTranscribeState.NO_SPEECH -> "⚪ 无声"
                 ChunkTranscribeState.RUNNING -> "⏳ 转写中"
                 ChunkTranscribeState.FAILED -> "❌ 失败"
                 ChunkTranscribeState.PENDING -> "⏸ 待转"
@@ -894,6 +905,7 @@ class AiAssistantActivity : Activity() {
             top.setTextColor(
                 when (item.state) {
                     ChunkTranscribeState.DONE -> getColor(R.color.accent_success)
+                    ChunkTranscribeState.NO_SPEECH -> getColor(R.color.text_muted)
                     ChunkTranscribeState.RUNNING -> getColor(R.color.accent_primary)
                     ChunkTranscribeState.FAILED -> getColor(R.color.accent_danger)
                     ChunkTranscribeState.PENDING -> getColor(R.color.text_secondary)
@@ -901,6 +913,7 @@ class AiAssistantActivity : Activity() {
             )
             sub.text = when (item.state) {
                 ChunkTranscribeState.DONE -> "${FormatUtils.formatBytes(item.sizeBytes)} · ${item.segmentCount} 条 / ${item.charCount} 字（点击查看明文）"
+                ChunkTranscribeState.NO_SPEECH -> "${FormatUtils.formatBytes(item.sizeBytes)} · 静音或纯底噪（已跳过重复转写，点击可重转）"
                 ChunkTranscribeState.FAILED -> "${FormatUtils.formatBytes(item.sizeBytes)} · ${item.error}"
                 ChunkTranscribeState.RUNNING -> "${FormatUtils.formatBytes(item.sizeBytes)} · 正在上传 ASR 接口识别..."
                 ChunkTranscribeState.PENDING -> "${FormatUtils.formatBytes(item.sizeBytes)} · 未转写（点击可单独优先转）"

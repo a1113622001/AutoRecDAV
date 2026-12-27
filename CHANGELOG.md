@@ -2,6 +2,24 @@
 
 All notable changes to **AutoRecDAV** are documented in this file.
 
+## [1.4.2] - 2026-12-27
+### Added
+- **Privacy Screen (Recents Blur / Hide, On by Default)** (`PrivacyScreenHelper`):
+  - Added `privacyScreenEnabled` (default `true`) with an instant toggle under **Settings → 安全与隐私** (`swPrivacyScreen`).
+  - Android 13+ (API 33+): uses `setRecentsScreenshotEnabled(false)` to block multitasking snapshots without blocking in-app user screenshots.
+  - Android 8–12 (API 26–32): applies `WindowManager.LayoutParams.FLAG_SECURE`.
+  - Android 12+ (API 31+): applies hardware `RenderEffect` Gaussian blur in `onPause()` (cleared in `onResume()`) for smooth privacy during swipe-up gestures across `MainActivity`, `PlaybackActivity`, and `AiAssistantActivity`.
+- **No-Speech Tracking & Persistent Failure Diagnostics** (`AutoTranscribeManager`, `DayTranscriptBundle`):
+  - Added `NO_SPEECH` (`empty_files` persisted in `transcript_YYYYMMDD.json`) so silent/noise-only chunks no longer stay `PENDING` forever or re-upload repeatedly (still manually re-runnable on tap).
+  - Persisted per-day `failed_files.json` so real failure messages survive refreshes and restarts.
+  - Bidirectional `mergeWith(...)` merges local and cloud transcript indexes without dropping completed segments or keeping stale `empty_files` entries.
+- Added `PrivacyScreenTest` (3 tests) and `AsrOptimizationTest` (4 tests); **39/39** unit tests passing.
+
+### Fixed / Improved
+- **Noise Salvage for Long Chunks**: Added `AiTextFilter.extractMeaningfulSpeech(...)` to strip filler/emoji/noise sentences individually rather than discarding an entire 30-minute chunk containing valid short speech.
+- **ASR Duration & Retry Robustness**: Fixed bogus small `usage.seconds` values reported on long chunks (falling back to estimated audio duration when `< 20%`), sent proper audio MIME types (`audio/mp4`, `audio/mpeg`, `audio/ogg`), and added backoff retries on HTTP `500/502/503/504`.
+- **Thinking-Model Summary Truncation**: Tightened ambient Map chunk size (`18k → 12k`), raised Map/Reduce token budgets (`6000 / 16000`), and added `finish_reason == "length"` detection with automatic retry at `16000` tokens in `LlmApiClient.chat()`.
+
 ## [1.4.1] - 2026-12-27
 ### Added
 - **Cumulative Recording Duration Tracking**: Added live **Session Recorded** (`sessionRecordedSec`) and persisted **Total Recorded** (`totalRecordedSec`) counters across `AppStats`, `ServiceSnapshot`, `SecurePrefs`, `RecordingService`, and the main dashboard (plus foreground notification summary). Uses timestamp-based live elapsed math (`FormatUtils.computeLiveElapsedSec` / `computeCumulativeRecordedSec`) with zero extra background wakeups and no double-counting across chunk rotations or call pauses.
