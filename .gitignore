@@ -6,6 +6,8 @@ build/
 app/build/
 *.keystore
 *.jks
+*.p12
+*.pfx
 *.apk
 .DS_Store
 HANDOFF.md
