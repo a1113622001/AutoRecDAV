@@ -115,8 +115,9 @@ class UploadEngine(
             }
 
             // 在可选删本地之前回调给异步转写缓存暂存，避免上传完成后又从 WebDAV 下载回来
-            if (verified && onVerifiedLocalFile != null) {
-                runCatching { onVerifiedLocalFile.invoke(file) }
+            val verifiedHook = onVerifiedLocalFile
+            if (verified && verifiedHook != null) {
+                runCatching { verifiedHook.invoke(file) }
                     .onFailure { logger("警告：暂存本地转写副本失败: $localName | ${it.message}") }
             }
 
