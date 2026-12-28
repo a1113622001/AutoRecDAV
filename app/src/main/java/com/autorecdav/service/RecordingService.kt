@@ -593,6 +593,9 @@ class RecordingService : Service() {
                 username = config.username,
                 password = config.password
             )
+            val shouldAutoAsr = config.aiEnabled && config.asrAutoRun && config.isAsrConfigured &&
+                (!config.wifiOnly || isWifiConnected())
+            val uploadedDates = linkedSetOf<String>()
             val engine = UploadEngine(
                 client = client,
                 remoteBaseDir = config.remoteBaseDir,
@@ -600,15 +603,23 @@ class RecordingService : Service() {
                 strictVerifySize = config.strictVerifySize,
                 minValidBytes = MIN_VALID_BYTES,
                 logger = { msg -> AppLogger.log("SYNC", msg) },
-                onFileSuccess = { res -> prefs.recordUploadSuccess(res.bytes, res.deletedLocal) }
+                onVerifiedLocalFile = if (shouldAutoAsr) {
+                    { localFile -> AutoTranscribeManager.stageLocalAudio(applicationContext, localFile) }
+                } else {
+                    null
+                },
+                onFileSuccess = { res ->
+                    prefs.recordUploadSuccess(res.bytes, res.deletedLocal)
+                    val dateStr = FormatUtils.extractArchiveDatePath(res.fileName, System.currentTimeMillis()).replace('/', '-')
+                    uploadedDates.add(dateStr)
+                }
             )
             val result = engine.syncQueue(queueDir)
             if (result.failed > 0 && result.lastError.isNotEmpty()) {
                 prefs.recordError(result.lastError)
             }
-            if (result.succeeded > 0 && config.aiEnabled && config.asrAutoRun && config.isAsrConfigured) {
-                val todayStr = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
-                AutoTranscribeManager.startBatch(applicationContext, todayStr)
+            if (result.succeeded > 0 && shouldAutoAsr && uploadedDates.isNotEmpty()) {
+                AutoTranscribeManager.startAutoForDates(applicationContext, uploadedDates)
             }
             checkDiskAlert(config)
         } catch (e: Exception) {

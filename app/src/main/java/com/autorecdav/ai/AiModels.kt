@@ -82,7 +82,7 @@ data class DayTranscriptBundle(
         )
     }
 
-    fun toJsonString(): String {
+    fun toJsonString(pretty: Boolean = false): String {
         val root = JSONObject()
         val callCount = segments.count { it.isCall }
         root.put("date", dateStr)
@@ -100,7 +100,7 @@ data class DayTranscriptBundle(
             emptyFiles.sorted().forEach { emptyArr.put(it) }
             root.put("empty_files", emptyArr)
         }
-        return root.toString(2)
+        return if (pretty) root.toString(2) else root.toString()
     }
 
     companion object {

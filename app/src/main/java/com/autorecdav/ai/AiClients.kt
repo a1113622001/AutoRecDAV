@@ -1,48 +1,95 @@
 package com.autorecdav.ai
 
 import com.autorecdav.playback.TimelinePlanner
+import com.autorecdav.util.SharedHttpClient
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
-import java.util.concurrent.TimeUnit
+
+/** 非瞬时 ASR 错误（如 400/401/402/403/404/413/415/422、响应解析失败），严禁重复上传整片音频。 */
+internal class NonRetryableAsrException(message: String, cause: Throwable? = null) : IOException(message, cause)
+
+/** 任务被用户主动取消（区别于 SocketTimeoutException），不记入 failed_files.json。 */
+internal class AsrCancelledException(message: String = "ASR 任务已取消") : IOException(message)
 
 object AiTextFilter {
     private val EMOJI_REGEX = Regex("[\\x{10000}-\\x{10FFFF}]")
+    private val WHITESPACE_REGEX = Regex("\\s+")
     private val STRIP_PUNCT_REGEX = Regex("[\\s\\.,!?;:~—\\-…·。，！？；：、（）()\\[\\]\"'“”‘’ぁ-んァ-ヶー가-힣]+")
-    private val FILLER_ONLY_REGEX = Regex(
-        "^(?:[\\s.,!?;:~—\\-…·。，！？；：、（）()\\[\\]\"'“”‘’]+|嗯+|啊+|哦+|呃+|诶+|哎+|哼+|哈+|呵+|呀+|嘛+|喂+|yeah|okay|ok|uh|um|hm+|hmm+|[ぁ-んァ-ヶー]+|[가-힣]+)+$",
-        RegexOption.IGNORE_CASE
-    )
     private val FILLER_CJK_REGEX = Regex("[嗯啊哦呃诶哼哈呵呀]")
     private val LATIN_WORD_REGEX = Regex("[a-zA-Z]+")
     private val CJK_REGEX = Regex("[\\u4e00-\\u9fff]")
+    private val CLAUSE_SPLIT_REGEX = Regex("(?<=[。！？!?；;\\n])")
     private val ENGLISH_FILLERS = setOf("yeah", "okay", "ok", "uh", "um", "hmm", "hm", "oh", "ah")
+    private const val FILLER_PUNCT_CHARS = ".,!?;:~—-…·。，！？；：、（）()[]\"'“”‘’"
+    private const val FILLER_CJK_CHARS = "嗯啊哦呃诶哎哼哈呵呀嘛喂"
+    private const val FILLER_CJK_CORE = "嗯啊哦呃诶哼哈呵呀"
 
     fun clean(text: String): String {
         return text.replace(EMOJI_REGEX, "")
-            .replace(Regex("\\s+"), " ")
+            .replace(WHITESPACE_REGEX, " ")
             .trim()
     }
 
+    /**
+     * 严格 O(n) 线性扫描判定字符串是否仅由空白/标点/语气词/日韩假名构成。
+     * 彻底替换原嵌套量词正则 ^(?:[...]+|嗯+|...)+$，杜绝灾难性回溯（ReDoS）占满单核 CPU。
+     */
+    internal fun isFillerOnly(text: String): Boolean {
+        val n = text.length
+        if (n == 0) return false
+        var i = 0
+        while (i < n) {
+            val c = text[i]
+            when {
+                c.isWhitespace() || c in FILLER_PUNCT_CHARS -> i++
+                c in FILLER_CJK_CHARS -> i++
+                c in '\u3041'..'\u3093' || c in '\u30A1'..'\u30F6' || c == 'ー' -> i++
+                c in '\uAC00'..'\uD7A3' -> i++
+                matchesAsciiIgnoreCase(text, i, "yeah") -> i += 4
+                matchesAsciiIgnoreCase(text, i, "okay") -> i += 4
+                matchesAsciiIgnoreCase(text, i, "ok") -> i += 2
+                matchesAsciiIgnoreCase(text, i, "uh") -> i += 2
+                matchesAsciiIgnoreCase(text, i, "um") -> i += 2
+                (c == 'h' || c == 'H') && i + 1 < n && (text[i + 1] == 'm' || text[i + 1] == 'M') -> {
+                    i += 2
+                    while (i < n && (text[i] == 'm' || text[i] == 'M')) i++
+                }
+                else -> return false
+            }
+        }
+        return true
+    }
+
+    private fun matchesAsciiIgnoreCase(text: String, offset: Int, targetLower: String): Boolean {
+        val len = targetLower.length
+        if (offset + len > text.length) return false
+        for (k in 0 until len) {
+            if (text[offset + k].lowercaseChar() != targetLower[k]) return false
+        }
+        return true
+    }
+
     /** 过滤仅含语气词、日/韩假名幻觉或标点的无效转写，避免污染每日纪要 */
-    fun isMeaningfulText(text: String): Boolean {
-        val t = clean(text)
+    fun isMeaningfulText(text: String): Boolean = isMeaningfulCleaned(clean(text))
+
+    private fun isMeaningfulCleaned(t: String): Boolean {
         if (t.isEmpty()) return false
         val stripped = t.replace(STRIP_PUNCT_REGEX, "")
         if (stripped.length < 4) return false
-        if (FILLER_ONLY_REGEX.matches(t)) return false
+        if (isFillerOnly(t)) return false
         val fillerCount = FILLER_CJK_REGEX.findAll(stripped).count()
         if (fillerCount.toDouble() / stripped.length.coerceAtLeast(1) >= 0.55) return false
 
         val latinWords = LATIN_WORD_REGEX.findAll(t.lowercase()).map { it.value }.toList()
-        val nonFillerCjk = CJK_REGEX.findAll(stripped).count { it.value !in "嗯啊哦呃诶哼哈呵呀" }
+        val nonFillerCjk = CJK_REGEX.findAll(stripped).count { it.value !in FILLER_CJK_CORE }
         if (nonFillerCjk < 3 && latinWords.isNotEmpty() && latinWords.all { it in ENGLISH_FILLERS }) {
             return false
         }
@@ -55,10 +102,10 @@ object AiTextFilter {
     fun extractMeaningfulSpeech(text: String): String {
         val cleaned = clean(text)
         if (cleaned.isEmpty()) return ""
-        if (isMeaningfulText(cleaned)) return cleaned
-        val clauses = cleaned.split(Regex("(?<=[。！？!?；;\\n])"))
+        if (isMeaningfulCleaned(cleaned)) return cleaned
+        val clauses = cleaned.split(CLAUSE_SPLIT_REGEX)
             .map { clean(it) }
-            .filter { it.isNotEmpty() && isMeaningfulText(it) }
+            .filter { it.isNotEmpty() && isMeaningfulCleaned(it) }
         return clauses.joinToString(" ").trim()
     }
 }
@@ -67,10 +114,10 @@ object AiTextFilter {
 object ModelDiscoveryClient {
     private val AUDIO_KEYWORDS = listOf("asr", "sense", "whisper", "voice", "audio", "diarize", "paraformer", "tele", "speech")
 
-    private val http = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
-        .build()
+    private val http = SharedHttpClient.newClient(
+        connectTimeoutMs = 15_000L,
+        readTimeoutMs = 25_000L
+    )
 
     fun fetchModels(apiBase: String, apiKey: String, preferAudio: Boolean): List<String> {
         val baseUrl = apiBase.trim().trimEnd('/')
@@ -129,19 +176,21 @@ class AsrApiClient(
     private val callModel: String
 ) {
     private val baseUrl = apiBase.trim().trimEnd('/')
-    private val http = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(180, TimeUnit.SECONDS)
-        .writeTimeout(180, TimeUnit.SECONDS)
-        .retryOnConnectionFailure(true)
-        .build()
+    // 禁用 OkHttp 隐式连接重试，避免在显式退避重试外层再额外重传整片大音频
+    private val http = SharedHttpClient.newClient(
+        connectTimeoutMs = 20_000L,
+        readTimeoutMs = 180_000L,
+        writeTimeoutMs = 180_000L,
+        retryOnConnectionFailure = false
+    )
 
     fun transcribeFile(
         audioFile: File,
         dateStr: String,
         startSecOfDay: Double,
         isCall: Boolean,
-        fallbackDurationSec: Double = 60.0
+        fallbackDurationSec: Double = 60.0,
+        shouldCancel: () -> Boolean = { false }
     ): List<TranscriptSegment> {
         require(baseUrl.startsWith("http://", true) || baseUrl.startsWith("https://", true)) {
             "ASR 接口地址必须以 http:// 或 https:// 开头"
@@ -168,29 +217,55 @@ class AsrApiClient(
         }
 
         var lastError: Exception? = null
-        for (attempt in 1..3) {
+        val maxAttempts = 3
+        for (attempt in 1..maxAttempts) {
+            if (shouldCancel()) throw AsrCancelledException()
             try {
                 http.newCall(reqBuilder.build()).execute().use { resp ->
-                    if (resp.code in setOf(429, 500, 502, 503, 504) && attempt < 3) {
-                        Thread.sleep(2_500L * attempt)
+                    if (isRetryableHttpCode(resp.code) && attempt < maxAttempts) {
+                        lastError = IOException("ASR 暂不可用 (HTTP ${resp.code})")
+                        sleepCancelable(3_000L * attempt, shouldCancel)
                         return@use
                     }
                     val bodyStr = resp.body?.string().orEmpty()
                     if (!resp.isSuccessful) {
-                        throw IOException("ASR 失败 (HTTP ${resp.code}): ${bodyStr.take(160)}")
+                        val msg = "ASR 失败 (HTTP ${resp.code}): ${bodyStr.take(160)}"
+                        if (isRetryableHttpCode(resp.code)) {
+                            throw IOException(msg)
+                        }
+                        throw NonRetryableAsrException(msg)
                     }
-                    return parseResponse(bodyStr, audioFile.name, dateStr, startSecOfDay, isCall, model, fallbackDurationSec)
+                    return try {
+                        parseResponse(bodyStr, audioFile.name, dateStr, startSecOfDay, isCall, model, fallbackDurationSec)
+                    } catch (e: JSONException) {
+                        throw NonRetryableAsrException("ASR 响应 JSON 解析失败: ${e.message}", e)
+                    }
                 }
             } catch (e: Exception) {
                 lastError = e
-                if (attempt < 3 && e.message?.contains("402") != true && e.message?.contains("401") != true) {
-                    Thread.sleep(2_500L * attempt)
+                if (attempt < maxAttempts && isRetryableException(e) && !shouldCancel()) {
+                    sleepCancelable(3_000L * attempt, shouldCancel)
                 } else {
                     throw e
                 }
             }
         }
         throw lastError ?: IOException("ASR 请求失败")
+    }
+
+    private fun sleepCancelable(totalMs: Long, shouldCancel: () -> Boolean) {
+        var remaining = totalMs
+        while (remaining > 0L) {
+            if (shouldCancel()) throw AsrCancelledException()
+            val step = remaining.coerceAtMost(250L)
+            try {
+                Thread.sleep(step)
+            } catch (ie: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw AsrCancelledException("ASR 等待被中断")
+            }
+            remaining -= step
+        }
     }
 
     private fun parseResponse(
@@ -245,6 +320,20 @@ class AsrApiClient(
     }
 
     companion object {
+        private val RETRYABLE_HTTP_CODES = setOf(408, 429, 500, 502, 503, 504)
+
+        internal fun isRetryableHttpCode(code: Int): Boolean = code in RETRYABLE_HTTP_CODES
+
+        internal fun isRetryableException(e: Throwable): Boolean = when (e) {
+            is NonRetryableAsrException,
+            is AsrCancelledException,
+            is JSONException,
+            is IllegalArgumentException,
+            is InterruptedException -> false
+            is IOException -> true
+            else -> false
+        }
+
         internal fun audioMimeType(fileName: String): String = when (fileName.substringAfterLast('.', "").lowercase()) {
             "m4a", "mp4" -> "audio/mp4"
             "mp3" -> "audio/mpeg"
@@ -274,12 +363,12 @@ class LlmApiClient(
     private val model: String
 ) {
     private val baseUrl = apiBase.trim().trimEnd('/')
-    private val http = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(240, TimeUnit.SECONDS)
-        .writeTimeout(60, TimeUnit.SECONDS)
-        .retryOnConnectionFailure(true)
-        .build()
+    private val http = SharedHttpClient.newClient(
+        connectTimeoutMs = 20_000L,
+        readTimeoutMs = 240_000L,
+        writeTimeoutMs = 60_000L,
+        retryOnConnectionFailure = false
+    )
 
     fun chat(systemPrompt: String, userPrompt: String, maxTokens: Int = 8000): String {
         require(baseUrl.startsWith("http://", true) || baseUrl.startsWith("https://", true)) {
@@ -313,12 +402,16 @@ class LlmApiClient(
 
                 http.newCall(reqBuilder.build()).execute().use { resp ->
                     val bodyStr = resp.body?.string().orEmpty()
-                    if (resp.code in setOf(429, 500, 502, 503, 504) && attempt < 3) {
+                    if (AsrApiClient.isRetryableHttpCode(resp.code) && attempt < 3) {
                         Thread.sleep(2_000L * attempt)
                         return@use
                     }
                     if (!resp.isSuccessful) {
-                        throw IOException("大模型失败 (HTTP ${resp.code}): ${bodyStr.take(160)}")
+                        val msg = "大模型失败 (HTTP ${resp.code}): ${bodyStr.take(160)}"
+                        if (AsrApiClient.isRetryableHttpCode(resp.code)) {
+                            throw IOException(msg)
+                        }
+                        throw NonRetryableAsrException(msg)
                     }
                     val root = JSONObject(bodyStr)
                     val choice = root.getJSONArray("choices").getJSONObject(0)
@@ -344,7 +437,7 @@ class LlmApiClient(
                 }
             } catch (e: Exception) {
                 lastError = e
-                if (attempt < 3 && e.message?.contains("401") != true && e.message?.contains("402") != true) {
+                if (attempt < 3 && AsrApiClient.isRetryableException(e)) {
                     Thread.sleep(2_000L * attempt)
                 } else {
                     throw e

@@ -2,6 +2,22 @@
 
 All notable changes to **AutoRecDAV** are documented in this file.
 
+## [1.4.3] - 2026-12-28
+### Fixed
+- **Critical 100% CPU / Overheating / Battery Drain Fix (ReDoS Elimination)** (`AiTextFilter`):
+  - Replaced the exponential-backtracking regex `FILLER_ONLY_REGEX` (`^(?:[...]+|嗯+|...|hm+|hmm+|...)+$`, which caused multi-hour 100% userspace CPU stalls on long noisy SenseVoice transcripts) with a strictly linear $O(n)$ single-pass scanner (`isFillerOnly`).
+  - Precompiled `WHITESPACE_REGEX` and `CLAUSE_SPLIT_REGEX` and removed duplicate `clean()` passes in `extractMeaningfulSpeech`.
+- **Auto-Transcribe Failed-Chunk Loop, Double Transfer & Wi-Fi Enforcement** (`AutoTranscribeManager`, `UploadEngine`, `RecordingService`):
+  - Added `selectTargets(..., skipFailed = true)` and `startAutoForDates(...)` so automatic background transcription never re-downloads/re-uploads previously failed chunks on every new upload (failed chunks remain manually retryable via tap or manual batch).
+  - Enforced `wifiOnly` during automatic background transcription.
+  - Added verified local staging handoff (`UploadEngine.onVerifiedLocalFile` → `AutoTranscribeManager.stageLocalAudio`) with automatic TTL/size cleanup (`6h` / `150 MB`) so newly uploaded chunks are transcribed directly from the local copy instead of being immediately re-downloaded from WebDAV.
+  - Batched cloud `transcript_YYYYMMDD.json` syncs (every 5 completed chunks + final flush) using compact JSON serialization to reduce redundant WebDAV uploads and HEAD checks.
+  - Added cancel-aware retry sleep and `AsrCancelledException` so stopping a batch cancels promptly without marking cancelled chunks as `FAILED`.
+- **Fail-Fast ASR/LLM Retries & Shared OkHttp Connection Pool** (`AsrApiClient`, `LlmApiClient`, `ModelDiscoveryClient`, `WebDavClient`, `SharedHttpClient`):
+  - Restricted retries to transient HTTP codes (`408/429/500/502/503/504`) and retryable `IOException`s; stopped retrying `400/403/404/413/415/422` and JSON parsing failures across 3 full large-audio uploads.
+  - Disabled OkHttp's implicit `retryOnConnectionFailure` underneath the explicit retry loop for `AsrApiClient`/`LlmApiClient`.
+  - Introduced process-wide `SharedHttpClient` so all WebDAV/ASR/LLM/ModelDiscovery/ExoPlayer clients share one connection pool, dispatcher, and TLS session cache.
+
 ## [1.4.2] - 2026-12-27
 ### Added
 - **Privacy Screen (Recents Blur / Hide, On by Default)** (`PrivacyScreenHelper`):

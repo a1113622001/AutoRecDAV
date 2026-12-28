@@ -36,6 +36,7 @@ class UploadEngine(
     private val strictVerifySize: Boolean,
     private val minValidBytes: Long = 1024L,
     private val logger: (String) -> Unit = {},
+    private val onVerifiedLocalFile: ((File) -> Unit)? = null,
     private val onFileSuccess: (UploadFileResult) -> Unit = {}
 ) {
 
@@ -111,6 +112,12 @@ class UploadEngine(
                 true
             } else {
                 true
+            }
+
+            // 在可选删本地之前回调给异步转写缓存暂存，避免上传完成后又从 WebDAV 下载回来
+            if (verified && onVerifiedLocalFile != null) {
+                runCatching { onVerifiedLocalFile.invoke(file) }
+                    .onFailure { logger("警告：暂存本地转写副本失败: $localName | ${it.message}") }
             }
 
             val deletedLocal = if (autoDeleteAfterUpload && verified) {

@@ -1,6 +1,7 @@
 package com.autorecdav.webdav
 
 import com.autorecdav.playback.RemoteRecordingEntry
+import com.autorecdav.util.SharedHttpClient
 import okhttp3.Credentials
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -43,14 +44,13 @@ class WebDavClient(
         null
     }
 
-    private val httpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(connectTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
-        .readTimeout(readTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
-        .writeTimeout(readTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .retryOnConnectionFailure(true)
-        .build()
+    private val httpClient: OkHttpClient = SharedHttpClient.newClient(
+        connectTimeoutMs = connectTimeoutMs.toLong(),
+        readTimeoutMs = readTimeoutMs.toLong(),
+        writeTimeoutMs = readTimeoutMs.toLong(),
+        followRedirects = true,
+        retryOnConnectionFailure = true
+    )
 
     override fun ensureDirectoryRecursive(relativeDir: String) {
         val segments = splitCleanSegments(relativeDir)
@@ -255,7 +255,7 @@ class WebDavClient(
      * 生成带 Basic Auth 拦截器的 OkHttpClient，直接供 Media3 ExoPlayer 流式预览 WebDAV 私有音频使用。
      */
     fun buildPlaybackOkHttpClient(): OkHttpClient {
-        val builder = OkHttpClient.Builder()
+        val builder = SharedHttpClient.base.newBuilder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
             .followRedirects(true)

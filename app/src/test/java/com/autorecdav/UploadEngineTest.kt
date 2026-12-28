@@ -151,4 +151,32 @@ class UploadEngineTest {
         assertEquals(0, result.failed)
         assertTrue(tmp.exists())
     }
+
+    @Test
+    fun syncQueue_invokesVerifiedLocalHookBeforeDeleteAndSurvivesHookError() {
+        val queue = tempFolder.newFolder("queue_hook")
+        val f1 = createAudioFile(queue, "rec_20261228_100000.m4a", 3072)
+        val fake = FakeWebDavClient()
+        var hookSawExistingFile = false
+        var hookCapturedSize = -1L
+
+        val engine = UploadEngine(
+            client = fake,
+            remoteBaseDir = "/phone-rec",
+            autoDeleteAfterUpload = true,
+            strictVerifySize = true,
+            onVerifiedLocalFile = { file ->
+                hookSawExistingFile = file.exists()
+                hookCapturedSize = file.length()
+                throw IOException("simulated cache write failure")
+            }
+        )
+
+        val result = engine.syncQueue(queue)
+        assertTrue("hook must run before local deletion", hookSawExistingFile)
+        assertEquals(3072L, hookCapturedSize)
+        assertEquals(1, result.succeeded)
+        assertEquals(1, result.deleted)
+        assertFalse("hook failure must not block verified deletion", f1.exists())
+    }
 }
